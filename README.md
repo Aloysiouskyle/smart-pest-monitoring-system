@@ -18,6 +18,19 @@ folders, so the reported test metrics are not a field-performance claim. Fall
 Armyworm egg detection is a particular weakness. No pest outbreak forecast has
 been scientifically validated.
 
+[Detection error analysis](docs/detection_error_analysis/README.md) audits saved
+YOLO predictions on 998 test photos whose source filenames were absent from train
+and validation. At confidence 0.10 and class-aware IoU 0.50, it includes per-class
+matched, extra and missed box counts plus six annotated examples. Egg labels had
+6 matches, 27 extra predictions and 47 misses. This is a diagnostic of the
+provided dataset, not a field accuracy result. Re-run it with
+`python scripts/analyze_detection_errors.py` when the local weights and dataset
+are available; the script never retrains the model. The audit found that
+**1,420 of 1,552 reference boxes cover the whole photo**. Only 18 selected
+images have localized labels; none of those labels matched a prediction at
+the stated confidence and IoU settings. Overall box scores are therefore
+mostly photo-level class agreement, not evidence of precise pest locations.
+
 ## Planned SYE3104 module (18 November – 2 December 2026)
 
 - WP 2.1 synthetic microclimate telemetry (implemented below).

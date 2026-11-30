@@ -1,0 +1,228 @@
+{
+  "method": {
+    "checkpoint": "runs/detect/pest_detection_model-6/weights/best.pt",
+    "checkpoint_sha256": "1e4d9ce0db8aacbb45636d059e153c4fbb87d7c190651266af53f528a15a33ed",
+    "dataset": "dataset/fall armyworm.v2i.yolov8",
+    "excluded_overlap": 273,
+    "confidence": 0.1,
+    "iou": 0.5,
+    "device": "NVIDIA GeForce RTX 3050 6GB Laptop GPU",
+    "python": "3.12.0",
+    "torch": "2.5.1+cu121",
+    "ultralytics": "8.4.198",
+    "dataset_label_geometry": {
+      "train": {
+        "label_files": 7317,
+        "full_frame": 10809,
+        "localized": 467
+      },
+      "valid": {
+        "label_files": 1246,
+        "full_frame": 1831,
+        "localized": 203
+      },
+      "test": {
+        "label_files": 1271,
+        "full_frame": 1825,
+        "localized": 165
+      }
+    },
+    "include_overlap": false,
+    "limited_to": null
+  },
+  "counts": {
+    "images": 998,
+    "images_with_missed_labels": 77,
+    "images_with_extra_boxes": 278,
+    "overall": {
+      "tp": 1359,
+      "fp": 326,
+      "fn": 193,
+      "precision": 0.8065,
+      "recall": 0.8756
+    },
+    "per_class": {
+      "fall-armyworm-egg": {
+        "tp": 6,
+        "fp": 27,
+        "fn": 47,
+        "precision": 0.1818,
+        "recall": 0.1132
+      },
+      "fall-armyworm-frass": {
+        "tp": 318,
+        "fp": 121,
+        "fn": 31,
+        "precision": 0.7244,
+        "recall": 0.9112
+      },
+      "fall-armyworm-larva": {
+        "tp": 136,
+        "fp": 35,
+        "fn": 7,
+        "precision": 0.7953,
+        "recall": 0.951
+      },
+      "fall-armyworm-larval-damage": {
+        "tp": 540,
+        "fp": 80,
+        "fn": 77,
+        "precision": 0.871,
+        "recall": 0.8752
+      },
+      "healthy-maize": {
+        "tp": 345,
+        "fp": 50,
+        "fn": 28,
+        "precision": 0.8734,
+        "recall": 0.9249
+      },
+      "maize-streak-disease": {
+        "tp": 14,
+        "fp": 13,
+        "fn": 3,
+        "precision": 0.5185,
+        "recall": 0.8235
+      }
+    },
+    "annotation_geometry": {
+      "full_frame_labels": 1420,
+      "localized_labels": 132,
+      "images_only_full_frame": 949,
+      "images_with_localized_labels": 18,
+      "background_images": 31,
+      "per_class": {
+        "fall-armyworm-egg": {
+          "full_frame": 26,
+          "localized": 27
+        },
+        "fall-armyworm-frass": {
+          "full_frame": 340,
+          "localized": 9
+        },
+        "fall-armyworm-larva": {
+          "full_frame": 143,
+          "localized": 0
+        },
+        "fall-armyworm-larval-damage": {
+          "full_frame": 543,
+          "localized": 74
+        },
+        "healthy-maize": {
+          "full_frame": 351,
+          "localized": 22
+        },
+        "maize-streak-disease": {
+          "full_frame": 17,
+          "localized": 0
+        }
+      }
+    },
+    "localized_label_images": {
+      "images": 18,
+      "images_with_missed_labels": 18,
+      "images_with_extra_boxes": 18,
+      "overall": {
+        "tp": 0,
+        "fp": 30,
+        "fn": 132,
+        "precision": 0.0,
+        "recall": 0.0
+      },
+      "per_class": {
+        "fall-armyworm-egg": {
+          "tp": 0,
+          "fp": 0,
+          "fn": 27,
+          "precision": null,
+          "recall": 0.0
+        },
+        "fall-armyworm-frass": {
+          "tp": 0,
+          "fp": 11,
+          "fn": 9,
+          "precision": 0.0,
+          "recall": 0.0
+        },
+        "fall-armyworm-larva": {
+          "tp": 0,
+          "fp": 1,
+          "fn": 0,
+          "precision": 0.0,
+          "recall": null
+        },
+        "fall-armyworm-larval-damage": {
+          "tp": 0,
+          "fp": 11,
+          "fn": 74,
+          "precision": 0.0,
+          "recall": 0.0
+        },
+        "healthy-maize": {
+          "tp": 0,
+          "fp": 7,
+          "fn": 22,
+          "precision": 0.0,
+          "recall": 0.0
+        },
+        "maize-streak-disease": {
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "precision": null,
+          "recall": null
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "category": "missed_egg",
+      "source_image": "BB990664-D29D-48E9-8AB3-EAB88ADC88B1-12_23_59_jpeg.rf.dc529d6645b0216e577960d858a9e6df.jpg",
+      "file": "examples/missed_egg.png",
+      "missed": 3,
+      "extra": 2,
+      "reference_geometry": "localized"
+    },
+    {
+      "category": "extra_egg",
+      "source_image": "1629886813209_jpg.rf.a2fc52826a5130e726dd8f9f6b7da59b.jpg",
+      "file": "examples/extra_egg.png",
+      "missed": 0,
+      "extra": 1,
+      "reference_geometry": "full-frame"
+    },
+    {
+      "category": "missed_other_armyworm",
+      "source_image": "1624227848394_jpg.rf.6476de96daedc6a2a05c392658e17e46.jpg",
+      "file": "examples/missed_other_armyworm.png",
+      "missed": 3,
+      "extra": 1,
+      "reference_geometry": "localized"
+    },
+    {
+      "category": "extra_other_armyworm",
+      "source_image": "IMG_20220705_151752_606_jpg.rf.c3d3cc0e728e1baf4280731e3270588e.jpg",
+      "file": "examples/extra_other_armyworm.png",
+      "missed": 0,
+      "extra": 1,
+      "reference_geometry": "none"
+    },
+    {
+      "category": "missed_other_class",
+      "source_image": "1625325346261_jpg.rf.23d3e87fe86718bd83c76ea77d2d01ea.jpg",
+      "file": "examples/missed_other_class.png",
+      "missed": 1,
+      "extra": 1,
+      "reference_geometry": "localized"
+    },
+    {
+      "category": "extra_other_class",
+      "source_image": "1622341388030_jpg.rf.a869a6f7ba5bf67613b4c4f939d2b2a4.jpg",
+      "file": "examples/extra_other_class.png",
+      "missed": 0,
+      "extra": 1,
+      "reference_geometry": "none"
+    }
+  ]
+}

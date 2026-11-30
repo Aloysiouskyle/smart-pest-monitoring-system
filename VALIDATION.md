@@ -66,6 +66,13 @@ Per-class mAP50 as printed by Ultralytics:
 | Healthy maize | 0.893 | 0.872 |
 | Maize streak disease | 0.888 | 0.812 |
 
+**Later annotation audit:** [Detection error analysis](docs/detection_error_analysis/README.md)
+found that 1,420 of 1,552 reference boxes in the filename-disjoint subset cover
+the entire image. Only 18 images have localized labels. At confidence 0.10 and
+class-aware IoU 0.50, none of the 132 localized labels matched the saved model's
+predictions. The aggregate metrics above are therefore dominated by full-image
+boxes and must not be used as evidence that pests were precisely located.
+
 **Material dataset limitation:** removing the Roboflow `.rf.<hash>` suffix revealed
 212 source filenames shared by train and test, 211 shared by train and validation,
 and 57 shared by validation and test. At least 215 test images share a source name
