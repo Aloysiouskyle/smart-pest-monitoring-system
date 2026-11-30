@@ -1,4 +1,4 @@
-"""Assess Fall Armyworm evidence in one synthetic WP 2.1 observation window."""
+"""Assess Fall Armyworm evidence in a 72-hour climate window."""
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -112,7 +112,7 @@ def assess_risk(
     visual_factor = "No image submitted. Visual evidence is unavailable."
     if image_unprocessed:
         image_status = "unprocessed_image"
-        visual_factor = "Photo submitted but unavailable for assessment. Using simulated climate only."
+        visual_factor = "Photo submitted but unavailable for assessment. Using climate data only."
     if detections is not None:
         if not isinstance(detections, Mapping):
             raise ValueError("detections must map class labels to lists of confidence scores")

@@ -46,7 +46,7 @@ _EVIDENCE = {
 
 @dataclass(frozen=True)
 class FarmerAdvisory:
-    """A forecast and its two SMS previews, ready for display."""
+    """A rule-based assessment and its two SMS previews, ready for display."""
 
     assessment: RiskAssessment
     english: str
