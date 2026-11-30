@@ -182,6 +182,7 @@ class DashboardTests(unittest.TestCase):
         ):
             self.app.run()
             self.research_view().run()
+            self.app.checkbox(key="gradcam").check().run()
             self.app.selectbox(key="scenario").select("Higher-risk scenario")
             self.upload_photo()
             self.assert_assessment("High", "Photo suggests possible armyworm signs")
@@ -194,6 +195,24 @@ class DashboardTests(unittest.TestCase):
             self.assertAlmostEqual(box["Confidence"], 0.8)
             self.assertEqual(box["x2"], 20)
             self.assertIn("Message for the farmer", self.markdown_text())
+
+    def test_research_heatmap_is_reused_on_unrelated_rerun(self):
+        self.weights.touch()
+        result = self.detection_result()
+        with (
+            patch("ultralytics.YOLO"),
+            patch("inference.predict_image", return_value=result) as predict,
+            patch("inference.generate_gradcam", return_value=Image.new("RGB", (32, 32))) as cam,
+        ):
+            self.app.run()
+            self.research_view().run()
+            self.assertFalse(self.app.checkbox(key="gradcam").value)
+            self.app.checkbox(key="gradcam").check().run()
+            self.upload_photo()
+            self.app.selectbox(key="scenario").select("Higher-risk scenario").run()
+            self.assertFalse(self.app.exception)
+            predict.assert_called_once()
+            cam.assert_called_once()
 
     @staticmethod
     def detection_result():

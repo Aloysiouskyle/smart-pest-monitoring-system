@@ -9,6 +9,15 @@ A final-year Computer Science project exploring offline-capable, multi-agent pes
 - Grad-CAM visualization for model interpretation (requires the matching PyTorch model weights).
 - Basic English advisory text based on detected classes.
 
+## Validation baseline
+
+[Local validation results](VALIDATION.md) record the automated tests, PyTorch and
+ONNX smoke checks, Grad-CAM generation, and detector evaluation on the provided
+test split. The dataset has augmented source photos crossing its train and test
+folders, so the reported test metrics are not a field-performance claim. Fall
+Armyworm egg detection is a particular weakness. No pest outbreak forecast has
+been scientifically validated.
+
 ## Planned SYE3104 module (18 November – 2 December 2026)
 
 - WP 2.1 synthetic microclimate telemetry (implemented below).
@@ -101,7 +110,7 @@ custom = assess_risk(rows, boxes, rules=RiskRules(min_matching_hours=24))
 
 Pass `None` for an unsubmitted image (`no_image`) or `{}` for a processed image with zero boxes (`zero_detections`). Both contribute zero visual points. A nonempty class-to-scores mapping gives `detections_present`. A Low result can therefore reflect missing visual evidence. Read the image status alongside the level.
 
-The agent requires 72 consecutive timezone-aware, whole-hour observations in order. All four measurements must lie within the combined WP 2.1 simulation bounds shown above. Incomplete telemetry, unknown labels, empty per-class score lists, and invalid scores raise `ValueError`. YOLO confidence describes a box in the current photo. The thresholds and categories are illustrative and have no validated relationship to infestation probability or outbreaks in the next 48–72 hours.
+The agent requires 72 consecutive timezone-aware, whole-hour observations in order. It validates all four measurements against physical input bounds; the narrower scenario ranges above describe only generated data. Incomplete telemetry, unknown labels, empty per-class score lists, and invalid scores raise `ValueError`. YOLO confidence describes a box in the current photo. The thresholds and categories are illustrative and have no validated relationship to infestation probability or outbreaks in the next 48–72 hours.
 
 ## WP 3.1 bilingual farmer advisory
 
@@ -128,11 +137,29 @@ Run all automated tests with `python -m unittest discover -s tests -v`.
 
 Launch `python -m streamlit run app.py` from the repository root with the project environment.
 
+### Faster detection on this laptop
+
+The existing CPU `.venv` uses CPU-only PyTorch. In PowerShell, launch the same
+dashboard with the available RTX 3050 using
+`.\scripts\run_dashboard_gpu.ps1` from the repository root. The script uses the sibling
+`Pest_detection_project/venv_gpu` Python without changing that environment.
+For another CUDA environment, pass its executable with
+`-PythonPath 'C:\path\to\venv\Scripts\python.exe'`. It checks CUDA and the
+required dashboard packages before starting Streamlit. PyTorch detection
+automatically selects the GPU; ONNX still uses the CPU in this dashboard.
+Select the PyTorch model format in Developer/Research View for GPU detection.
+
+On one existing 640 × 640 validation photo at confidence 0.10, five warmed-up
+runs in the same GPU-capable environment had median wall times of 41.7 ms for
+PyTorch on the RTX 3050, 241.1 ms for PyTorch on CPU, and 463.0 ms for ONNX on
+CPU. The first GPU prediction took 2222.3 ms while CUDA initialized. These are
+single-image laptop timings, not a guarantee for other photos or devices.
+
 - **Farmer View** opens by default. It shows the simulated risk and one recommended-action message near the top. Select English or draft Luganda for the advisory. The Luganda translation awaits human review. A photo is optional, and missing weights or failed inference leave the simulated assessment and guidance available. Photo results use plain-language labels for possible findings. Expand **Marked photo and explanation heatmap** to see the boxes and request the heatmap. Expand **Simulated weather readings** to see the summary for the Normal maize field scenario with seed 42. The photo check uses the first available backend (PyTorch, then ONNX) and the original 0.10 detection confidence threshold.
 - **Climate data** can switch either view to historical regional weather or the next 72-hour regional weather outlook. With a regional source selected, click Load before the app shows a scouting priority. The optional photo still contributes to the demonstration rule. The default remains the synthetic scenario.
-- **Developer/Research View** provides backend, confidence threshold, Grad-CAM, scenario and seed controls. It shows the technical risk rules and evidence, all 72 simulated readings, per-box classes, confidence scores and coordinates, inference timings, the original photo advisory and both SMS previews with character counts. Grad-CAM uses the matching PyTorch checkpoint, including when ONNX supplies the boxes.
+- **Developer/Research View** provides backend, confidence threshold, Grad-CAM, scenario and seed controls. It shows the technical risk rules and evidence, all 72 simulated readings, per-box classes, confidence scores and coordinates, inference timings, the original photo advisory and both SMS previews with character counts. Grad-CAM uses the matching PyTorch checkpoint, including when ONNX supplies the boxes. The heatmap is off by default so the initial photo check finishes sooner; turn it on when an explanation is needed.
 
-The readings are simulated and the risk estimate is an unvalidated demonstration. Detection and explanation models are still stored separately per session. The app now reuses the latest successful prediction in that session while the photo contents, checkpoint and detection threshold match. Changing these inputs runs detection again, and failed predictions can be retried on the next interaction. Farmer View skips Grad-CAM until requested. Displayed inference timings describe the prediction that produced the boxes, including when the result is reused. No latency benchmark was run.
+The readings are simulated and the risk estimate is an unvalidated demonstration. Detection and explanation models are still stored separately per session. The app reuses the latest successful prediction in that session while the photo contents, checkpoint and detection threshold match. It also reuses a successful Grad-CAM overlay on unrelated reruns of the same photo. Changing the photo, model or threshold runs detection again, and failed predictions can be retried on the next interaction. Farmer View skips Grad-CAM until requested. Displayed inference timings describe the prediction that produced the boxes, including when the result is reused.
 
 ## Source files
 

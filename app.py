@@ -130,8 +130,14 @@ def render_gradcam(result, image, checkpoint, device, *, research=True):
 
         best = int(result.boxes.conf.argmax().item())
         class_id = int(result.boxes.cls[best].item())
-        with st.spinner("Generating Grad-CAM explanation..."):
-            overlay = generate_gradcam(session_model(weights, "gradcam_model"), image, class_id, device)
+        cached = st.session_state.get("gradcam_result")
+        if (cached is not None and cached[0] is image
+                and cached[1:4] == (weights, class_id, device)):
+            overlay = cached[4]
+        else:
+            with st.spinner("Generating Grad-CAM explanation..."):
+                overlay = generate_gradcam(session_model(weights, "gradcam_model"), image, class_id, device)
+            st.session_state["gradcam_result"] = (image, weights, class_id, device, overlay)
         st.image(overlay, caption="Grad-CAM heatmap overlay")
         if research:
             st.caption(f"Class heatmap for {result.names[class_id]} "
@@ -157,6 +163,7 @@ def check_photo(photo, checkpoint, confidence) -> PhotoResult:
     if cached is not None and cached[0] == cache_key:
         return cached[1]
     st.session_state.pop("photo_result", None)
+    st.session_state.pop("gradcam_result", None)
 
     import torch
     from inference import predict_image
@@ -338,7 +345,7 @@ if research:
         else:
             st.caption("Detection weights are missing.")
         confidence = st.slider("Confidence threshold", 0.01, 0.95, 0.10, 0.01, key="confidence")
-        explain = st.checkbox("Show Grad-CAM explanation", value=True, key="gradcam")
+        explain = st.checkbox("Show Grad-CAM explanation", value=False, key="gradcam")
         st.header("Simulation settings")
         scenario = st.selectbox("Scenario", list(SCENARIOS), key="scenario")
         seed = st.number_input("Random seed", value=42, step=1, key="seed")
