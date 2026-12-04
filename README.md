@@ -47,10 +47,15 @@ simulation, a dated 72-hour historical regional weather window, and the next 72 
 of regional weather-model output. For the two regional modes, enter the farm's latitude
 and longitude (the defaults are example coordinates near Mukono) and click **Load**.
 The historical mode ends at least six days ago to allow reanalysis updates. The weather
-outlook has no historical-date picker. Both require an internet connection to load.
-The dashboard displays requested coordinates, the provider's grid coordinates, source,
-dates or retrieval time, and a dated temperature/humidity chart. Invalid hours, null
-values and unexpected units are rejected rather than silently fed to the agent.
+outlook starts at the current hour in Uganda and shows the hours covered. Both regional
+modes require an internet connection. The dashboard displays the provider, requested
+and grid coordinates, and a dated temperature and humidity chart. Historical soil
+moisture covers 0–7 cm and the outlook uses 0–1 cm, as provided by the respective APIs.
+The app checks the hours, measurement units and completeness before running the rule.
+
+If a request fails or Open-Meteo returns invalid data, the app shows a warning and runs
+the labeled simulation demo. It uses the entire synthetic window and keeps the fallback
+visible for that request until you retry with **Load** or change the weather inputs.
 
 Source: [Open-Meteo Historical Weather API](https://open-meteo.com/en/docs/historical-weather-api)
 and [Open-Meteo Weather Forecast API](https://open-meteo.com/en/docs). Open-Meteo's
@@ -66,8 +71,8 @@ dated pest observations, baseline comparison and held-out field validation.
 For a supervisor demonstration, show the simulation first, then load the weather
 outlook for a farm location. Explain that this expands a photo-only workflow to
 field-level context while the early-warning claim remains under evaluation. The
-forecast should be refreshed when showing a new day: it is kept only in the active
-Streamlit session until you change the input or click Load again.
+outlook is kept in the active Streamlit session. Click **Load** again to get a fresh
+72-hour window.
 
 ## WP 2.1 microclimate simulator
 
@@ -169,10 +174,10 @@ CPU. The first GPU prediction took 2222.3 ms while CUDA initialized. These are
 single-image laptop timings, not a guarantee for other photos or devices.
 
 - **Farmer View** opens by default. It shows the simulated risk and one recommended-action message near the top. Select English or draft Luganda for the advisory. The Luganda translation awaits human review. A photo is optional, and missing weights or failed inference leave the simulated assessment and guidance available. Photo results use plain-language labels for possible findings. Expand **Marked photo and explanation heatmap** to see the boxes and request the heatmap. Expand **Simulated weather readings** to see the summary for the Normal maize field scenario with seed 42. The photo check uses the first available backend (PyTorch, then ONNX) and the original 0.10 detection confidence threshold.
-- **Climate data** can switch either view to historical regional weather or the next 72-hour regional weather outlook. With a regional source selected, click Load before the app shows a scouting priority. The optional photo still contributes to the demonstration rule. The default remains the synthetic scenario.
+- **Climate data** can switch either view to historical regional weather or the next 72-hour regional weather outlook. Click **Load** to request the selected window. A failed request shows the labeled simulation fallback. The optional photo still contributes to the demonstration rule. The default is the synthetic scenario.
 - **Developer/Research View** provides backend, confidence threshold, Grad-CAM, scenario and seed controls. It shows the technical risk rules and evidence, all 72 simulated readings, per-box classes, confidence scores and coordinates, inference timings, the original photo advisory and both SMS previews with character counts. Grad-CAM uses the matching PyTorch checkpoint, including when ONNX supplies the boxes. The heatmap is off by default so the initial photo check finishes sooner; turn it on when an explanation is needed.
 
-The readings are simulated and the risk estimate is an unvalidated demonstration. Detection and explanation models are still stored separately per session. The app reuses the latest successful prediction in that session while the photo contents, checkpoint and detection threshold match. It also reuses a successful Grad-CAM overlay on unrelated reruns of the same photo. Changing the photo, model or threshold runs detection again, and failed predictions can be retried on the next interaction. Farmer View skips Grad-CAM until requested. Displayed inference timings describe the prediction that produced the boxes, including when the result is reused.
+The risk estimate is an unvalidated demonstration for every climate source. Detection and explanation models are still stored separately per session. The app reuses the latest successful prediction in that session while the photo contents, checkpoint and detection threshold match. It also reuses a successful Grad-CAM overlay on unrelated reruns of the same photo. Changing the photo, model or threshold runs detection again, and failed predictions can be retried on the next interaction. Farmer View skips Grad-CAM until requested. Displayed inference timings describe the prediction that produced the boxes, including when the result is reused.
 
 ## Source files
 

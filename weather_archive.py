@@ -1,15 +1,15 @@
-"""Load a dated 72-hour regional weather window for prototype evaluation.
+"""Load a 72-hour regional weather window for prototype evaluation.
 
 Open-Meteo historical values are modelled/reanalysis estimates for a grid cell.
 They are not readings from a sensor installed in a farmer's maize field.
 """
 
 import json
-import math
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
+from http.client import HTTPException
 from typing import Callable
-from urllib.error import HTTPError, URLError
+from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import urlopen
 from zoneinfo import ZoneInfo
@@ -20,10 +20,10 @@ from microclimate_sim import TelemetryRecord
 EAT = ZoneInfo("Africa/Kampala")
 ENDPOINT = "https://archive-api.open-meteo.com/v1/archive"
 FORECAST_ENDPOINT = "https://api.open-meteo.com/v1/forecast"
-VARIABLES = (
-    "temperature_2m", "relative_humidity_2m", "rain",
-    "soil_moisture_0_to_7cm",
-)
+HOURS = 72
+WEATHER_UNITS = {"temperature_2m": "°C", "relative_humidity_2m": "%", "rain": "mm"}
+HISTORICAL_SOIL = "soil_moisture_0_to_7cm"
+FORECAST_SOIL = "soil_moisture_0_to_1cm"
 
 
 class WeatherDataError(ValueError):
@@ -56,41 +56,43 @@ class ForecastWindow:
 def _measurement(value: object, name: str, low: float, high: float) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise WeatherDataError(f"Missing or nonnumeric {name} in weather response")
-    number = float(value)
-    if not math.isfinite(number) or not low <= number <= high:
+    if not low <= value <= high:
         raise WeatherDataError(f"Invalid {name} in weather response")
-    return number
+    return float(value)
 
 
 def _fetch_payload(url: str, opener: Callable) -> dict:
     try:
         with opener(url, timeout=15) as response:
             payload = json.load(response)
-    except (HTTPError, URLError, TimeoutError, OSError, ValueError) as error:
-        raise WeatherDataError(f"Weather could not be loaded: {error}") from error
+    except HTTPError as error:
+        raise WeatherDataError(f"Open-Meteo returned HTTP {error.code}.") from error
+    except (OSError, HTTPException) as error:
+        raise WeatherDataError("Could not reach or read Open-Meteo.") from error
+    except ValueError as error:
+        raise WeatherDataError("Open-Meteo returned unreadable weather data.") from error
     if not isinstance(payload, dict) or payload.get("error"):
-        raise WeatherDataError("Weather service returned an error")
+        raise WeatherDataError("Open-Meteo did not return weather data.")
     return payload
 
 
-def _parse_records(payload: dict, expected_first: datetime | None = None):
+def _parse_records(
+    payload: dict, expected_first: datetime, soil_variable: str
+) -> tuple[list[TelemetryRecord], float, float]:
     """Check complete hourly weather and preserve the service's grid coordinates."""
     if payload.get("timezone") != "Africa/Kampala":
         raise WeatherDataError("Weather response did not use Uganda local time")
     hourly = payload.get("hourly")
     units = payload.get("hourly_units")
-    expected_units = {
-        "temperature_2m": "°C", "relative_humidity_2m": "%",
-        "rain": "mm", "soil_moisture_0_to_7cm": "m³/m³",
-    }
+    expected_units = {**WEATHER_UNITS, soil_variable: "m³/m³"}
     if not isinstance(hourly, dict) or not isinstance(units, dict):
         raise WeatherDataError("Weather response has no hourly measurements or units")
     if any(units.get(key) != value for key, value in expected_units.items()):
         raise WeatherDataError("Weather response has unexpected measurement units")
     timestamps = hourly.get("time")
-    if not isinstance(timestamps, list) or len(timestamps) != 72:
+    if not isinstance(timestamps, list) or len(timestamps) != HOURS:
         raise WeatherDataError("Weather response must contain exactly 72 hourly timestamps")
-    if any(not isinstance(hourly.get(key), list) or len(hourly[key]) != 72 for key in VARIABLES):
+    if any(not isinstance(hourly.get(key), list) or len(hourly[key]) != HOURS for key in expected_units):
         raise WeatherDataError("Weather response has incomplete measurements")
 
     records: list[TelemetryRecord] = []
@@ -101,18 +103,16 @@ def _parse_records(payload: dict, expected_first: datetime | None = None):
             raise WeatherDataError("Weather response has an invalid timestamp") from error
         if local.tzinfo is not None or local.minute or local.second or local.microsecond:
             raise WeatherDataError("Weather response has an invalid local hour")
-        if index == 0 and expected_first is None:
-            expected_first = local.replace(tzinfo=EAT)
         expected = expected_first + timedelta(hours=index)
         if local != expected.replace(tzinfo=None):
-            raise WeatherDataError("Weather response has missing, duplicated or unordered hours")
+            raise WeatherDataError("Weather response does not match the requested hours")
         records.append(TelemetryRecord(
             timestamp=expected.isoformat(),
             temperature_c=_measurement(hourly["temperature_2m"][index], "temperature", -50, 60),
             relative_humidity_pct=_measurement(hourly["relative_humidity_2m"][index], "humidity", 0, 100),
             rainfall_mm_per_hour=_measurement(hourly["rain"][index], "rain", 0, 300),
             soil_moisture_pct=round(
-                100 * _measurement(hourly["soil_moisture_0_to_7cm"][index], "soil moisture", 0, 1), 2
+                100 * _measurement(hourly[soil_variable][index], "soil moisture", 0, 1), 2
             ),
         ))
     return (records,
@@ -144,12 +144,12 @@ def load_historical_window(
     query = urlencode({
         "latitude": lat, "longitude": lon,
         "start_date": first_date.isoformat(), "end_date": last_date.isoformat(),
-        "hourly": ",".join(VARIABLES), "timezone": "Africa/Kampala",
+        "hourly": ",".join((*WEATHER_UNITS, HISTORICAL_SOIL)), "timezone": "Africa/Kampala",
         "temperature_unit": "celsius", "precipitation_unit": "mm",
     })
     payload = _fetch_payload(f"{ENDPOINT}?{query}", opener)
     records, grid_lat, grid_lon = _parse_records(
-        payload, datetime.combine(first_date, datetime.min.time(), EAT)
+        payload, datetime.combine(first_date, datetime.min.time(), EAT), HISTORICAL_SOIL
     )
     return HistoricalWindow(
         records, lat, lon,
@@ -158,18 +158,24 @@ def load_historical_window(
     )
 
 
-def load_weather_outlook(latitude: float, longitude: float, *, opener: Callable = urlopen) -> ForecastWindow:
-    """Fetch the next 72 hourly regional weather-model estimates.
+def load_weather_outlook(
+    latitude: float, longitude: float, *, opener: Callable = urlopen, now: datetime | None = None
+) -> ForecastWindow:
+    """Fetch 72 hourly regional weather-model estimates starting at the current EAT hour.
 
     This forecasts weather, not future pest counts or an outbreak.
     """
     lat = _measurement(latitude, "latitude", -90, 90)
     lon = _measurement(longitude, "longitude", -180, 180)
+    first_hour = (now or datetime.now(EAT)).astimezone(EAT).replace(minute=0, second=0, microsecond=0)
+    last_hour = first_hour + timedelta(hours=HOURS - 1)
     query = urlencode({
-        "latitude": lat, "longitude": lon, "hourly": ",".join(VARIABLES),
-        "timezone": "Africa/Kampala", "forecast_hours": 72,
+        "latitude": lat, "longitude": lon, "hourly": ",".join((*WEATHER_UNITS, FORECAST_SOIL)),
+        "timezone": "Africa/Kampala",
+        "start_hour": first_hour.strftime("%Y-%m-%dT%H:%M"),
+        "end_hour": last_hour.strftime("%Y-%m-%dT%H:%M"),
         "temperature_unit": "celsius", "precipitation_unit": "mm",
     })
     payload = _fetch_payload(f"{FORECAST_ENDPOINT}?{query}", opener)
-    records, grid_lat, grid_lon = _parse_records(payload)
+    records, grid_lat, grid_lon = _parse_records(payload, first_hour, FORECAST_SOIL)
     return ForecastWindow(records, lat, lon, grid_lat, grid_lon, datetime.now(EAT))

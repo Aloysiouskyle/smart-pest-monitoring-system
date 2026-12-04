@@ -255,7 +255,7 @@ def render_research_photo(photo, photo_error, explain):
 
 
 def render_weather(rows, source_label, research):
-    st.caption(f"{source_label} · 72 dated hourly readings.")
+    st.caption(f"{source_label} · 72 hourly values.")
     if research:
         st.caption(f"{rows[0]['timestamp']} to {rows[-1]['timestamp']}")
     columns = st.columns(2)
@@ -263,7 +263,7 @@ def render_weather(rows, source_label, research):
     columns[1].metric("Average humidity", f"{mean(r['relative_humidity_pct'] for r in rows):.1f}%")
     columns[0].metric("Total rainfall", f"{sum(r['rainfall_mm_per_hour'] for r in rows):.1f} mm")
     columns[1].metric("Average soil moisture", f"{mean(r['soil_moisture_pct'] for r in rows):.1f}%")
-    st.caption("Temperature and relative humidity over the observation window (Uganda time)")
+    st.caption("Temperature and relative humidity over the 72-hour window (Uganda time)")
     st.line_chart(pd.DataFrame({
         "Time": pd.to_datetime([r["timestamp"] for r in rows]),
         "Temperature (°C)": [r["temperature_c"] for r in rows],
@@ -354,33 +354,38 @@ else:
 
 rows = None
 source_label = ""
-regional = climate_source != "Simulated demo"
-future = climate_source == "Next 72 hours: regional weather outlook"
-if regional:
+regional, future = False, False
+weather_error = None
+wants_regional = climate_source != "Simulated demo"
+wants_outlook = climate_source == "Next 72 hours: regional weather outlook"
+if wants_regional:
     with st.expander("Regional weather location and dates", expanded=True):
         st.caption("Example coordinates near Mukono; enter your farm location for a relevant regional estimate.")
         latitude = st.number_input("Latitude", min_value=-90.0, max_value=90.0, value=0.35, format="%.4f", key="weather_lat")
         longitude = st.number_input("Longitude", min_value=-180.0, max_value=180.0, value=32.75, format="%.4f", key="weather_lon")
         local_today = datetime.now(ZoneInfo("Africa/Kampala")).date()
-        if not future:
+        last_date = None
+        if not wants_outlook:
             last_date = st.date_input(
                 "Last observation day", value=local_today - timedelta(days=7),
                 min_value=datetime(2017, 1, 3).date(), max_value=local_today - timedelta(days=6),
                 key="weather_date",
             )
-        request_key = (climate_source, latitude, longitude, None if future else last_date)
-        if st.button("Load 72 hours of weather outlook" if future else "Load 72 hours of historical weather", key="load_weather"):
+        request_key = (climate_source, latitude, longitude, last_date)
+        if st.button("Load 72 hours of weather outlook" if wants_outlook else "Load 72 hours of historical weather", key="load_weather"):
             try:
-                with st.spinner("Loading dated regional weather..."):
-                    weather = (load_weather_outlook(latitude, longitude) if future else
-                               load_historical_window(latitude, longitude, last_date))
-                    st.session_state["weather_window"] = (request_key, weather)
+                with st.spinner("Loading regional weather..."):
+                    result = (load_historical_window(latitude, longitude, last_date) if last_date is not None
+                              else load_weather_outlook(latitude, longitude))
             except WeatherDataError as error:
-                st.session_state.pop("weather_window", None)
-                st.error(str(error))
+                result = str(error)
+            st.session_state["weather_window"] = (request_key, result)
         cached = st.session_state.get("weather_window")
-        if cached and cached[0] == request_key:
-            weather = cached[1]
+        weather = cached[1] if cached and cached[0] == request_key else None
+        if isinstance(weather, str):
+            weather_error = weather
+        elif weather is not None:
+            regional, future = True, wants_outlook
             rows = weather.records
             source_label = (f"{weather.source}: retrieved {weather.retrieved_at:%Y-%m-%d %H:%M EAT}"
                             if future else f"{weather.source}: {weather.first_date} to {weather.last_date}")
@@ -388,15 +393,22 @@ if regional:
             st.caption(
                 f"Requested ({weather.requested_latitude:.4f}, {weather.requested_longitude:.4f}); "
                 f"weather grid ({weather.grid_latitude:.4f}, {weather.grid_longitude:.4f}). "
-                "Regional model estimates, not a sensor at this farm. "
-                + ("Future weather conditions, not a validated pest forecast." if future else
-                   "Historical regional estimates, not future weather.")
+                "Regional model estimates, not a sensor at this farm."
             )
+            if future:
+                first = datetime.fromisoformat(rows[0]["timestamp"])
+                last = datetime.fromisoformat(rows[-1]["timestamp"])
+                st.caption(f"Outlook from {first:%Y-%m-%d %H:%M} to {last:%Y-%m-%d %H:%M} EAT.")
+            st.caption(f"Modelled soil moisture depth: {'0–1 cm' if future else '0–7 cm'}.")
         else:
             st.info("Load regional weather to see the demonstration scouting priority.")
-else:
+
+if not wants_regional or weather_error is not None:
     rows = generate_telemetry(SCENARIOS[scenario], seed=seed)
     source_label = f"{scenario} (synthetic seed {seed})"
+    if weather_error is not None:
+        st.warning(f"{weather_error.rstrip('.')}. Showing simulated weather. Click Load to retry.")
+        source_label = f"Simulation fallback · {source_label}"
 
 risk_panel = st.container(border=True)
 st.subheader("Maize photo check")
@@ -423,11 +435,11 @@ if research:
     if checkpoint is not None:
         st.caption(f"Checkpoint: {checkpoint.relative_to(ROOT)}")
     render_research_photo(photo, photo_error, explain)
-    st.header("Regional weather outlook" if future else "Microclimate observations" if regional else "Simulated microclimate")
     if rows is not None:
+        st.header("Regional weather outlook" if future else "Microclimate observations" if regional else "Simulated microclimate")
         render_weather(rows, source_label, research)
 else:
     render_farmer_photo(photo, photo_error)
-    with st.expander("Weather outlook" if future else "Historical weather readings" if regional else "Simulated weather readings"):
-        if rows is not None:
+    if rows is not None:
+        with st.expander("Weather outlook" if future else "Historical weather readings" if regional else "Simulated weather readings"):
             render_weather(rows, source_label, research)

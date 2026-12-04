@@ -13,8 +13,7 @@ from streamlit.testing.v1 import AppTest
 
 from forecasting_agent import LIMITATION
 from microclimate_sim import generate_telemetry
-from weather_archive import HistoricalWindow
-from weather_archive import ForecastWindow
+from weather_archive import ForecastWindow, HistoricalWindow, WeatherDataError
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -75,6 +74,7 @@ class DashboardTests(unittest.TestCase):
         loader.assert_called_once_with(0.35, 32.75, day)
         self.assertEqual(self.metric("Illustrative scouting priority"), "Low")
         self.assertTrue(any("regional" in c.value.lower() for c in self.app.caption))
+        self.assertTrue(any("0–7 cm" in c.value for c in self.app.caption))
         self.assertIn("Historical weather readings", [e.label for e in self.app.expander])
 
     def test_future_weather_is_labelled_as_weather_outlook(self):
@@ -90,7 +90,49 @@ class DashboardTests(unittest.TestCase):
         loader.assert_called_once_with(0.35, 32.75)
         self.assertEqual(self.metric("Illustrative scouting priority"), "Low")
         self.assertTrue(any("pest alert is unvalidated" in c.value for c in self.app.caption))
+        self.assertTrue(any("0–1 cm" in c.value for c in self.app.caption))
         self.assertIn("Weather outlook", [e.label for e in self.app.expander])
+
+    def test_failed_outlook_refresh_replaces_old_weather_with_simulation_until_retry(self):
+        self.app.run()
+        self.app.selectbox(key="climate_source").select("Next 72 hours: regional weather outlook").run()
+        window = ForecastWindow(
+            generate_telemetry("higher_risk"), 0.35, 32.75, 0.3163, 32.7656,
+            datetime(2026, 11, 26, 3, tzinfo=ZoneInfo("Africa/Kampala")),
+        )
+        failure = WeatherDataError("Could not reach or read Open-Meteo.")
+        with patch("weather_archive.load_weather_outlook", side_effect=[window, failure, window]) as loader:
+            self.app.button(key="load_weather").click().run()
+            self.assertEqual(self.metric("Illustrative scouting priority"), "Moderate")
+            self.app.button(key="load_weather").click().run()
+            self.app.selectbox(key="language").select("Draft Luganda").run()
+            self.assert_assessment("Low", "Draft Luganda")
+            self.assertNotIn("Illustrative scouting priority", [m.label for m in self.app.metric])
+            self.assertNotIn("Weather outlook", [e.label for e in self.app.expander])
+            self.assertTrue(any("Showing simulated weather" in w.value for w in self.app.warning))
+            self.assertTrue(any("Simulation fallback" in c.value for c in self.app.caption))
+            self.assertFalse(any("weather grid" in c.value for c in self.app.caption))
+            self.assertEqual(loader.call_count, 2)
+            self.app.button(key="load_weather").click().run()
+        self.assertFalse(self.app.exception)
+        self.assertEqual(self.metric("Illustrative scouting priority"), "Moderate")
+        self.assertFalse(self.app.warning)
+        self.assertEqual(loader.call_count, 3)
+
+    def test_historical_fallback_is_scoped_to_the_failed_request(self):
+        self.app.run()
+        self.research_view().run()
+        self.app.selectbox(key="climate_source").select("Historical regional weather").run()
+        with patch("weather_archive.load_historical_window", side_effect=WeatherDataError("Incomplete weather")):
+            self.app.button(key="load_weather").click().run()
+        self.assertFalse(self.app.exception)
+        self.assertEqual(self.metric("Simulated Fall Armyworm risk"), "Low")
+        self.assertTrue(any("Showing simulated weather" in w.value for w in self.app.warning))
+        self.assertTrue(any("Simulation fallback" in c.value for c in self.app.caption))
+        self.app.number_input(key="weather_lat").set_value(0.5).run()
+        self.assertFalse(self.app.exception)
+        self.assertFalse(self.app.warning)
+        self.assertFalse(any(m.label.endswith("risk") for m in self.app.metric))
 
     def test_farmer_language_selection_shows_only_draft_luganda(self):
         self.app.run()
