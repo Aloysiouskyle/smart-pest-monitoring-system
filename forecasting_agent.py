@@ -56,33 +56,38 @@ class RiskAssessment:
     visual_rule_met: bool | None = None  # Older assessments may omit the rule outcome.
 
 
-def _matching_hours(records: Sequence[TelemetryRecord], rules: RiskRules) -> int:
+def validate_telemetry(records: Sequence[TelemetryRecord]) -> list[datetime]:
+    """Validate a 72-hour telemetry window and return its timestamps in UTC."""
     if not isinstance(records, Sequence) or len(records) != 72:
         raise ValueError("A complete sequence of 72 hourly observations is required")
-    previous = None
-    matches = 0
+    instants: list[datetime] = []
     for index, row in enumerate(records):
+        observation = f"Observation {index + 1}"
         if not isinstance(row, Mapping):
-            raise ValueError(f"Record {index} must be a telemetry mapping")
+            raise ValueError(f"{observation} must be a telemetry mapping")
         stamp = row.get("timestamp")
         if not isinstance(stamp, str):
-            raise ValueError(f"Record {index} requires an ISO timestamp")
-        instant = datetime.fromisoformat(stamp)
+            raise ValueError(f"{observation} requires an ISO timestamp")
+        try:
+            instant = datetime.fromisoformat(stamp)
+        except ValueError as error:
+            raise ValueError(f"{observation} requires an ISO timestamp") from error
         if instant.utcoffset() is None:
-            raise ValueError(f"Record {index} requires a timezone offset")
-        instant = instant.astimezone(timezone.utc)
+            raise ValueError(f"{observation} requires a timezone offset")
+        try:
+            instant = instant.astimezone(timezone.utc)
+        except OverflowError as error:
+            raise ValueError(f"{observation} has an out-of-range timestamp") from error
         if instant.minute or instant.second or instant.microsecond:
-            raise ValueError(f"Record {index} must fall on a whole hour in East Africa Time")
-        if previous is not None and instant - previous != timedelta(hours=1):
-            raise ValueError(f"Record {index} must follow the previous record by one hour")
-        previous = instant
-        temperature = _number(row.get("temperature_c"), "temperature_c", -50, 60)
-        humidity = _number(row.get("relative_humidity_pct"), "relative_humidity_pct", 0, 100)
-        _number(row.get("rainfall_mm_per_hour"), "rainfall_mm_per_hour", 0, 300)
-        _number(row.get("soil_moisture_pct"), "soil_moisture_pct", 0, 100)
-        if temperature >= rules.min_temperature_c and humidity >= rules.min_humidity_pct:
-            matches += 1
-    return matches
+            raise ValueError(f"{observation} must fall on a whole hour in East Africa Time")
+        if instants and instant - instants[-1] != timedelta(hours=1):
+            raise ValueError(f"{observation} must follow the previous observation by one hour")
+        instants.append(instant)
+        _number(row.get("temperature_c"), f"{observation} temperature_c", -50, 60)
+        _number(row.get("relative_humidity_pct"), f"{observation} relative_humidity_pct", 0, 100)
+        _number(row.get("rainfall_mm_per_hour"), f"{observation} rainfall_mm_per_hour", 0, 300)
+        _number(row.get("soil_moisture_pct"), f"{observation} soil_moisture_pct", 0, 100)
+    return instants
 
 
 def assess_risk(
@@ -101,7 +106,11 @@ def assess_risk(
         raise ValueError("rules must be a RiskRules instance")
     if type(image_unprocessed) is not bool or (image_unprocessed and detections is not None):
         raise ValueError("An unprocessed image cannot have detection results")
-    matches = _matching_hours(records, rules)
+    validate_telemetry(records)
+    matches = sum(
+        row["temperature_c"] >= rules.min_temperature_c and row["relative_humidity_pct"] >= rules.min_humidity_pct
+        for row in records
+    )
     climate_factor = (
         f"{matches}/72 hours met both cutoffs ({rules.min_temperature_c:g} °C and "
         f"{rules.min_humidity_pct:g}% RH). The climate rule requires {rules.min_matching_hours} hours."

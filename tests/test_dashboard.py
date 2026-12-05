@@ -1,6 +1,7 @@
 """Exercise the Streamlit entry point without requiring trained weights."""
 
-from io import BytesIO
+from csv import DictWriter
+from io import BytesIO, StringIO
 from pathlib import Path
 from shutil import copyfile
 from tempfile import TemporaryDirectory
@@ -13,6 +14,7 @@ from streamlit.testing.v1 import AppTest
 
 from forecasting_agent import LIMITATION
 from microclimate_sim import generate_telemetry
+from sensor_csv import SENSOR_COLUMNS
 from weather_archive import ForecastWindow, HistoricalWindow, WeatherDataError
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -133,6 +135,34 @@ class DashboardTests(unittest.TestCase):
         self.assertFalse(self.app.exception)
         self.assertFalse(self.app.warning)
         self.assertFalse(any(m.label.endswith("risk") for m in self.app.metric))
+
+    def test_sensor_csv_supplies_readings_and_clears_an_assessment_if_replaced(self):
+        self.app.run()
+        self.app.selectbox(key="climate_source").select("On-farm sensor CSV").run()
+        self.assertFalse(self.app.metric)
+
+        csv_text = StringIO(newline="")
+        writer = DictWriter(csv_text, fieldnames=SENSOR_COLUMNS)
+        writer.writeheader()
+        start = datetime(2024, 5, 2, tzinfo=ZoneInfo("Africa/Kampala"))
+        writer.writerows(generate_telemetry("higher_risk", start=start))
+        self.app.file_uploader(key="sensor_csv").upload("field.csv", csv_text.getvalue().encode()).run()
+
+        self.assertFalse(self.app.exception)
+        self.assertEqual(self.metric("Illustrative scouting priority"), "Moderate")
+        self.assertTrue(any("source reported by the uploader" in c.value for c in self.app.caption))
+        self.assertTrue(any("2024-05-04 23:00 EAT" in c.value for c in self.app.caption))
+        self.assertIn("Uploaded sensor readings", [e.label for e in self.app.expander])
+        self.assertIn("No photo submitted", self.markdown_text())
+
+        self.app.file_uploader(key="sensor_csv").clear().upload("broken.csv", b"bad,header\n").run()
+        self.assertFalse(self.app.exception)
+        self.assertTrue(any("Cannot use this sensor CSV" in e.value for e in self.app.error))
+        self.assertFalse(self.app.metric)
+        self.assertNotIn("Uploaded sensor readings", [e.label for e in self.app.expander])
+        self.app.selectbox(key="climate_source").select("Simulated demo").run()
+        self.assertFalse(self.app.error)
+        self.assertEqual(self.metric("Simulated Fall Armyworm risk"), "Low")
 
     def test_farmer_language_selection_shows_only_draft_luganda(self):
         self.app.run()

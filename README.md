@@ -42,9 +42,8 @@ Farmer acceptance testing and field validation are planned work.
 
 ## Regional weather evidence and outlook
 
-The dashboard's **Climate data** selector offers three inputs: the original repeatable
-simulation, a dated 72-hour historical regional weather window, and the next 72 hours
-of regional weather-model output. For the two regional modes, enter the farm's latitude
+The dashboard's **Climate data** selector offers a repeatable simulation, two regional
+weather options, and an on-farm sensor CSV upload. For the two regional modes, enter the farm's latitude
 and longitude (the defaults are example coordinates near Mukono) and click **Load**.
 The historical mode ends at least six days ago to allow reanalysis updates. The weather
 outlook starts at the current hour in Uganda and shows the hours covered. Both regional
@@ -73,6 +72,26 @@ outlook for a farm location. Explain that this expands a photo-only workflow to
 field-level context while the early-warning claim remains under evaluation. The
 outlook is kept in the active Streamlit session. Click **Load** again to get a fresh
 72-hour window.
+
+## On-farm sensor CSV
+
+Choose **Climate data → On-farm sensor CSV** in either dashboard view to use recorded
+weather from a field sensor. Upload a UTF-8 CSV with 72 consecutive hourly observations
+in chronological order. Use ISO 8601 timestamps with a UTC offset, such as `+03:00` or `Z`.
+Use degrees Celsius for temperature, percent for humidity and soil moisture, and
+millimetres per hour for rainfall. The header and one example row are shown below.
+
+```csv
+timestamp,temperature_c,relative_humidity_pct,rainfall_mm_per_hour,soil_moisture_pct
+2026-11-18T06:00:00+03:00,24.1,79.5,0,36.2
+```
+
+The dashboard shows the covered hours in East Africa Time and identifies the CSV as
+user-supplied. It rejects incomplete windows, future readings, and invalid values. If a
+file is rejected, upload a corrected CSV or select another climate source. The sensor
+path can run offline when Streamlit runs locally. The app checks the file structure and
+values. Field location, sensor calibration, and pest forecasting accuracy require
+separate evidence.
 
 ## WP 2.1 microclimate simulator
 
@@ -107,7 +126,7 @@ Run the simulator tests with `python -m unittest discover -s tests -p test_micro
 
 | Evidence | Default rule for one point |
 |---|---|
-| Simulated microclimate | At least 18 of 72 hours have **both** temperature ≥25 °C and relative humidity ≥72%. Matching hours can occur anywhere in the window. |
+| Hourly climate data | At least 18 of 72 hours have **both** temperature ≥25 °C and relative humidity ≥72%. Matching hours can occur anywhere in the window. |
 | Submitted image | At least one Fall Armyworm egg, frass, larva, or larval-damage box has YOLO confidence ≥0.50. Only the strongest Fall Armyworm score counts. |
 
 Zero points gives **Low**, one gives **Moderate**, and two gives **High**. Rainfall and soil moisture are validated as part of every record. Only temperature and humidity affect the climate point. Healthy maize and maize streak disease are accepted detector classes and contribute zero points.
@@ -174,8 +193,8 @@ CPU. The first GPU prediction took 2222.3 ms while CUDA initialized. These are
 single-image laptop timings, not a guarantee for other photos or devices.
 
 - **Farmer View** opens by default. It shows the simulated risk and one recommended-action message near the top. Select English or draft Luganda for the advisory. The Luganda translation awaits human review. A photo is optional, and missing weights or failed inference leave the simulated assessment and guidance available. Photo results use plain-language labels for possible findings. Expand **Marked photo and explanation heatmap** to see the boxes and request the heatmap. Expand **Simulated weather readings** to see the summary for the Normal maize field scenario with seed 42. The photo check uses the first available backend (PyTorch, then ONNX) and the original 0.10 detection confidence threshold.
-- **Climate data** can switch either view to historical regional weather or the next 72-hour regional weather outlook. Click **Load** to request the selected window. A failed request shows the labeled simulation fallback. The optional photo still contributes to the demonstration rule. The default is the synthetic scenario.
-- **Developer/Research View** provides backend, confidence threshold, Grad-CAM, scenario and seed controls. It shows the technical risk rules and evidence, all 72 simulated readings, per-box classes, confidence scores and coordinates, inference timings, the original photo advisory and both SMS previews with character counts. Grad-CAM uses the matching PyTorch checkpoint, including when ONNX supplies the boxes. The heatmap is off by default so the initial photo check finishes sooner; turn it on when an explanation is needed.
+- **Climate data** can switch either view to a regional weather window or an on-farm sensor CSV. Click **Load** to request a regional window. A failed regional request shows the labeled simulation fallback. The optional photo still contributes to the demonstration rule. The default is the synthetic scenario.
+- **Developer/Research View** provides backend, confidence threshold, Grad-CAM, scenario and seed controls. It shows the technical risk rules and evidence, all 72 readings from the active source, per-box classes, confidence scores and coordinates, inference timings, the original photo advisory and both SMS previews with character counts. Grad-CAM uses the matching PyTorch checkpoint, including when ONNX supplies the boxes. The heatmap is off by default so the initial photo check finishes sooner; turn it on when an explanation is needed.
 
 The risk estimate is an unvalidated demonstration for every climate source. Detection and explanation models are still stored separately per session. The app reuses the latest successful prediction in that session while the photo contents, checkpoint and detection threshold match. It also reuses a successful Grad-CAM overlay on unrelated reruns of the same photo. Changing the photo, model or threshold runs detection again, and failed predictions can be retried on the next interaction. Farmer View skips Grad-CAM until requested. Displayed inference timings describe the prediction that produced the boxes, including when the result is reused.
 
@@ -184,6 +203,7 @@ The risk estimate is an unvalidated demonstration for every climate source. Dete
 | File | Purpose |
 |---|---|
 | `app.py` | Streamlit web interface |
+| `sensor_csv.py` | Validation and import of uploaded hourly sensor readings |
 | `inference.py` | YOLO inference and Grad-CAM helper |
 | `train.py` | Train model on a local dataset |
 | `export.py` | Export trained model to ONNX |

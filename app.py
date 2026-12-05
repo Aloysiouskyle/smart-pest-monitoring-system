@@ -14,6 +14,7 @@ from PIL import Image
 from advisory_agent import build_advisory
 from forecasting_agent import RiskRules, assess_risk
 from microclimate_sim import generate_telemetry
+from sensor_csv import SENSOR_COLUMNS, load_sensor_csv
 from weather_archive import WeatherDataError, load_historical_window, load_weather_outlook
 
 
@@ -25,7 +26,23 @@ if TYPE_CHECKING:
 FARMER_VIEW = "Farmer View"
 RESEARCH_VIEW = "Developer/Research View"
 SCENARIOS = {"Normal maize field": "normal", "Higher-risk scenario": "higher_risk"}
-CLIMATE_SOURCES = ("Simulated demo", "Historical regional weather", "Next 72 hours: regional weather outlook")
+SIMULATED_SOURCE = "Simulated demo"
+HISTORICAL_SOURCE = "Historical regional weather"
+OUTLOOK_SOURCE = "Next 72 hours: regional weather outlook"
+SENSOR_SOURCE = "On-farm sensor CSV"
+CLIMATE_SOURCES = (SIMULATED_SOURCE, HISTORICAL_SOURCE, OUTLOOK_SOURCE, SENSOR_SOURCE)
+WEATHER_HEADINGS = {
+    SIMULATED_SOURCE: ("Simulated microclimate", "Simulated weather readings"),
+    HISTORICAL_SOURCE: ("Microclimate observations", "Historical weather readings"),
+    OUTLOOK_SOURCE: ("Regional weather outlook", "Weather outlook"),
+    SENSOR_SOURCE: ("Uploaded sensor readings", "Uploaded sensor readings"),
+}
+RISK_CAPTIONS = {
+    SIMULATED_SOURCE: "Demonstration using simulated weather. The risk estimate is unvalidated and cannot forecast your field.",
+    HISTORICAL_SOURCE: "Demonstration using regional historical weather; not a pest forecast or proof of infestation in your field.",
+    OUTLOOK_SOURCE: "Demonstration using a regional weather outlook; the weather is forecast, but the pest alert is unvalidated.",
+    SENSOR_SOURCE: "Demonstration using uploaded past sensor readings. The scouting priority is unvalidated.",
+}
 FARMER_LABELS = {
     "fall-armyworm-egg": "Possible Fall Armyworm eggs",
     "fall-armyworm-frass": "Possible Fall Armyworm droppings",
@@ -273,7 +290,7 @@ def render_weather(rows, source_label, research):
         st.dataframe(rows)
 
 
-def render_risk(rows, photo, image_unprocessed, research, language, regional=False, future=False):
+def render_risk(rows, photo, image_unprocessed, research, language, source):
     try:
         assessment = assess_risk(
             rows, None if photo is None else photo.detections,
@@ -283,7 +300,8 @@ def render_risk(rows, photo, image_unprocessed, research, language, regional=Fal
         st.error(f"Assessment could not use the supplied evidence: {error}")
         return
 
-    st.metric("Illustrative scouting priority" if regional else "Simulated Fall Armyworm risk", assessment.risk_level)
+    metric = "Simulated Fall Armyworm risk" if source == SIMULATED_SOURCE else "Illustrative scouting priority"
+    st.metric(metric, assessment.risk_level)
     if research:
         for factor in assessment.contributing_factors:
             st.write(factor)
@@ -303,13 +321,7 @@ def render_risk(rows, photo, image_unprocessed, research, language, regional=Fal
         st.caption(assessment.limitation)
         st.subheader("Farmer SMS previews")
     else:
-        st.caption(
-            "Demonstration using a regional weather outlook; the weather is forecast, but the pest alert is unvalidated."
-            if future else
-            "Demonstration using regional historical weather; not a pest forecast or proof of infestation in your field."
-            if regional else
-            "Demonstration using simulated weather. The risk estimate is unvalidated and cannot forecast your field."
-        )
+        st.caption(RISK_CAPTIONS[source])
         st.subheader("Recommended action")
 
     try:
@@ -354,11 +366,27 @@ else:
 
 rows = None
 source_label = ""
-regional, future = False, False
+active_source = climate_source
 weather_error = None
-wants_regional = climate_source != "Simulated demo"
-wants_outlook = climate_source == "Next 72 hours: regional weather outlook"
-if wants_regional:
+if climate_source == SENSOR_SOURCE:
+    sensor_file = st.file_uploader(
+        "Upload hourly sensor readings", type="csv", key="sensor_csv",
+        help=f"CSV header\n\n`{','.join(SENSOR_COLUMNS)}`",
+    )
+    if sensor_file is None:
+        st.info("Upload 72 consecutive hourly readings with a UTC offset on each timestamp.")
+    else:
+        try:
+            rows = load_sensor_csv(sensor_file.getvalue())
+        except ValueError as error:
+            st.error(f"Cannot use this sensor CSV. {error}.")
+        else:
+            first = datetime.fromisoformat(rows[0]["timestamp"])
+            last = datetime.fromisoformat(rows[-1]["timestamp"])
+            source_label = "Uploaded sensor CSV (source reported by the uploader)"
+            st.caption(f"{source_label} · {first:%Y-%m-%d %H:%M} to {last:%Y-%m-%d %H:%M} EAT.")
+elif climate_source in (HISTORICAL_SOURCE, OUTLOOK_SOURCE):
+    wants_outlook = climate_source == OUTLOOK_SOURCE
     with st.expander("Regional weather location and dates", expanded=True):
         st.caption("Example coordinates near Mukono; enter your farm location for a relevant regional estimate.")
         latitude = st.number_input("Latitude", min_value=-90.0, max_value=90.0, value=0.35, format="%.4f", key="weather_lat")
@@ -385,25 +413,25 @@ if wants_regional:
         if isinstance(weather, str):
             weather_error = weather
         elif weather is not None:
-            regional, future = True, wants_outlook
             rows = weather.records
             source_label = (f"{weather.source}: retrieved {weather.retrieved_at:%Y-%m-%d %H:%M EAT}"
-                            if future else f"{weather.source}: {weather.first_date} to {weather.last_date}")
+                            if wants_outlook else f"{weather.source}: {weather.first_date} to {weather.last_date}")
             st.caption(source_label)
             st.caption(
                 f"Requested ({weather.requested_latitude:.4f}, {weather.requested_longitude:.4f}); "
                 f"weather grid ({weather.grid_latitude:.4f}, {weather.grid_longitude:.4f}). "
                 "Regional model estimates, not a sensor at this farm."
             )
-            if future:
+            if wants_outlook:
                 first = datetime.fromisoformat(rows[0]["timestamp"])
                 last = datetime.fromisoformat(rows[-1]["timestamp"])
                 st.caption(f"Outlook from {first:%Y-%m-%d %H:%M} to {last:%Y-%m-%d %H:%M} EAT.")
-            st.caption(f"Modelled soil moisture depth: {'0–1 cm' if future else '0–7 cm'}.")
+            st.caption(f"Modelled soil moisture depth: {'0–1 cm' if wants_outlook else '0–7 cm'}.")
         else:
             st.info("Load regional weather to see the demonstration scouting priority.")
 
-if not wants_regional or weather_error is not None:
+if climate_source == SIMULATED_SOURCE or weather_error is not None:
+    active_source = SIMULATED_SOURCE
     rows = generate_telemetry(SCENARIOS[scenario], seed=seed)
     source_label = f"{scenario} (synthetic seed {seed})"
     if weather_error is not None:
@@ -427,19 +455,19 @@ if upload is not None:
             photo_error = f"Photo processing failed: {error}"
 
 with risk_panel:
-    if rows is None:
+    if rows is not None:
+        render_risk(rows, photo, upload is not None and photo is None, research, language, active_source)
+    elif climate_source != SENSOR_SOURCE:
         st.info("No climate window loaded. Select a location and load regional weather.")
-    else:
-        render_risk(rows, photo, upload is not None and photo is None, research, language, regional, future)
 if research:
     if checkpoint is not None:
         st.caption(f"Checkpoint: {checkpoint.relative_to(ROOT)}")
     render_research_photo(photo, photo_error, explain)
     if rows is not None:
-        st.header("Regional weather outlook" if future else "Microclimate observations" if regional else "Simulated microclimate")
+        st.header(WEATHER_HEADINGS[active_source][0])
         render_weather(rows, source_label, research)
 else:
     render_farmer_photo(photo, photo_error)
     if rows is not None:
-        with st.expander("Weather outlook" if future else "Historical weather readings" if regional else "Simulated weather readings"):
+        with st.expander(WEATHER_HEADINGS[active_source][1]):
             render_weather(rows, source_label, research)
