@@ -214,12 +214,30 @@ single-image laptop timings, not a guarantee for other photos or devices.
 
 The risk estimate is an unvalidated demonstration for every climate source. Detection and explanation models are still stored separately per session. The app reuses the latest successful prediction in that session while the photo contents, checkpoint and detection threshold match. It also reuses a successful Grad-CAM overlay on unrelated reruns of the same photo. Changing the photo, model or threshold runs detection again, and failed predictions can be retried on the next interaction. Farmer View skips Grad-CAM until requested. Displayed inference timings describe the prediction that produced the boxes, including when the result is reused.
 
+## Benchmark on an edge device
+
+Run the benchmark on the device with an existing local checkpoint and representative maize photos.
+Use the same photos, ordering, and settings in a separate command for each checkpoint you compare.
+
+```bash
+python scripts/benchmark_edge.py --weights path/to/best.onnx --image path/to/maize.jpg --runs 20
+```
+
+Repeat `--image` to rotate through several photos. The JSON report includes checkpoint size,
+model setup time, the first photo check, and the median and 95th percentile of subsequent checks.
+Linux and Windows also report peak process memory. The check includes image decoding, CPU
+inference, and the scouting rule and advisory using a fixed simulated weather window. The
+app interface, online weather, image annotation, and Grad-CAM are outside the measurement.
+The command uses local files, sets Ultralytics to offline mode, and disables automatic dependency installs.
+See [validation results](VALIDATION.md#offline-cpu-benchmark-on-the-development-computer) for a development-computer run.
+
 ## Source files
 
 | File | Purpose |
 |---|---|
 | `app.py` | Streamlit web interface |
 | `scouting_log.py` | Offline storage and CSV export for manual field observations |
+| `scripts/benchmark_edge.py` | Offline CPU benchmark for photo checks and peak process memory |
 | `sensor_csv.py` | Validation and import of uploaded hourly sensor readings |
 | `inference.py` | YOLO inference and Grad-CAM helper |
 | `train.py` | Train model on a local dataset |

@@ -103,6 +103,30 @@ field photos and pest observations, confirm the labels with agricultural experts
 and compare the system with a simple scouting baseline. The egg class needs
 particular attention before any farmer-facing claim of reliable detection.
 
+## Offline CPU benchmark on the development computer
+
+On 6 December 2026, `scripts/benchmark_edge.py` ran on a Windows 11 development
+computer with an Intel Core i5-13420H, 12 logical CPUs, Python 3.12.0, PyTorch
+2.15.0+cpu, Ultralytics 8.4.215, and ONNX Runtime 1.32.0. Each checkpoint ran in
+its own process with the same three local validation photos, one first check,
+and 20 repeated checks at confidence 0.10. The photos were the default smoke-test
+image followed by the first two filenames in sorted order from the validation image folder.
+
+| CPU backend | Checkpoint (MiB) | Setup (ms) | First check (ms) | Repeated median (ms) | Repeated p95 (ms) | Peak process memory (MiB) |
+|---|---:|---:|---:|---:|---:|---:|
+| PyTorch | 6.2 | 210.56 | 549.25 | 212.93 | 291.44 | 510.5 |
+| ONNX Runtime | 12.2 | 84.55 | 1,569.15 | 609.34 | 646.66 | 543.0 |
+
+Setup measures creation of the model object. The first check also includes any
+model initialization deferred until prediction. Checks include photo decoding,
+inference, and the rule and advisory using a fixed simulated window. Peak memory
+includes the Python process and its inference libraries. PyTorch had lower
+median latency and peak memory in this run. Target edge hardware performance
+and field accuracy still need separate measurements.
+
+To benchmark a device using its local checkpoint and photos, follow the
+[benchmark command](README.md#benchmark-on-an-edge-device).
+
 ## Reproduce locally
 
 From the repository root, with the existing `.venv` and local weights/dataset:
