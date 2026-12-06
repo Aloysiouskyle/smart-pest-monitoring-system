@@ -16,7 +16,7 @@ from forecasting_agent import LIMITATION
 from microclimate_sim import generate_telemetry
 from sensor_csv import SENSOR_COLUMNS
 from weather_archive import ForecastWindow, HistoricalWindow, WeatherDataError
-from datetime import datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 
@@ -25,6 +25,7 @@ class DashboardTests(unittest.TestCase):
         folder = self.enterContext(TemporaryDirectory())
         script = Path(folder) / "app.py"
         copyfile(Path(__file__).resolve().parents[1] / "app.py", script)
+        self.script = script
         self.app = AppTest.from_file(str(script), default_timeout=60)
         self.weights = script.parent / "runs/detect/pest_detection_model-6/weights/best.pt"
         self.weights.parent.mkdir(parents=True)
@@ -163,6 +164,39 @@ class DashboardTests(unittest.TestCase):
         self.app.selectbox(key="climate_source").select("Simulated demo").run()
         self.assertFalse(self.app.error)
         self.assertEqual(self.metric("Simulated Fall Armyworm risk"), "Low")
+
+    def test_scouting_log_saves_offline_and_reopens_in_a_new_session(self):
+        self.app.run()
+        self.assertFalse(self.app.radio)
+        self.research_view().run()
+        self.app.radio(key="research_tool").set_value("Field scouting log").run()
+        self.assertFalse(self.app.exception)
+        self.assertFalse(self.app.file_uploader)
+        self.assertIn("No observations saved yet.", [message.value for message in self.app.info])
+
+        self.app.text_input(key="scout_field").set_value("MZ-01")
+        self.app.text_input(key="scout_section").set_value("North-1")
+        self.app.date_input(key="scout_date").set_value(date(2025, 9, 9))
+        self.app.time_input(key="scout_time").set_value(time(10, 15))
+        self.app.number_input(key="scout_checked").set_value(4)
+        self.app.number_input(key="scout_signs").set_value(5)
+        self.app.button[0].click().run()
+        self.assertTrue(any("between zero and plants checked" in e.value for e in self.app.error))
+        self.assertFalse(self.app.dataframe)
+
+        self.app.number_input(key="scout_signs").set_value(0)
+        self.app.button[0].click().run()
+        self.assertFalse(self.app.exception)
+        self.assertIn("Observation saved on this device.", [message.value for message in self.app.success])
+        second = AppTest.from_file(str(self.script), default_timeout=60).run()
+        second.selectbox(key="view").select("Developer/Research View").run()
+        second.radio(key="research_tool").set_value("Field scouting log").run()
+        self.assertFalse(second.exception)
+        entry = second.dataframe[0].value.iloc[0]
+        self.assertEqual(entry["Field code"], "MZ-01")
+        self.assertEqual(entry["Plants with possible signs"], 0)
+        second.button(key="prepare_scouting_csv").click().run()
+        self.assertTrue(second.get("download_button"))
 
     def test_farmer_language_selection_shows_only_draft_luganda(self):
         self.app.run()

@@ -1,3 +1,4 @@
+import sqlite3
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -14,6 +15,9 @@ from PIL import Image
 from advisory_agent import build_advisory
 from forecasting_agent import RiskRules, assess_risk
 from microclimate_sim import generate_telemetry
+from scouting_log import (
+    CODE_LENGTH, EAT, RECENT_LIMIT, export_observations, recent_observations, save_observation,
+)
 from sensor_csv import SENSOR_COLUMNS, load_sensor_csv
 from weather_archive import WeatherDataError, load_historical_window, load_weather_outlook
 
@@ -339,10 +343,65 @@ def render_risk(rows, photo, image_unprocessed, research, language, source):
             st.caption(f"{len(messages[name])}/160 characters · GSM-7")
 
 
+def render_scouting_log(path: Path):
+    st.header("Field scouting log")
+    st.caption("Observations are saved on this app's device and shared by people using this installation.")
+    now = datetime.now(EAT).replace(second=0, microsecond=0)
+    with st.form("scouting_observation"):
+        field = st.text_input("Field code", max_chars=CODE_LENGTH, placeholder="MZ-01", key="scout_field")
+        section = st.text_input("Section code", max_chars=CODE_LENGTH, placeholder="North-1", key="scout_section")
+        observed_date = st.date_input("Observation date", value=now.date(), max_value=now.date(), key="scout_date")
+        observed_time = st.time_input("Observation time (EAT)", value=now.time(), step=60, key="scout_time")
+        checked = st.number_input("Plants checked", min_value=1, value=1, step=1, key="scout_checked")
+        signs = st.number_input("Plants with possible Fall Armyworm signs", min_value=0, value=0, step=1, key="scout_signs")
+        submitted = st.form_submit_button("Save observation")
+
+    try:
+        if submitted and observed_date is not None and observed_time is not None:
+            try:
+                saved = save_observation(
+                    path, observed_at=datetime.combine(observed_date, observed_time, EAT),
+                    field_code=field, section_code=section, plants_checked=checked, plants_with_possible_signs=signs,
+                )
+            except ValueError as error:
+                st.error(str(error) + ".")
+            else:
+                if saved:
+                    st.success("Observation saved on this device.")
+                else:
+                    st.warning("An observation already exists for that field, section and minute.")
+        elif submitted:
+            st.error("Enter an observation date and time.")
+
+        entries = recent_observations(path)
+        if entries:
+            st.subheader("Recent observations")
+            st.caption(f"Showing up to {RECENT_LIMIT} observations. The CSV includes the full log.")
+            st.dataframe(pd.DataFrame(entries).rename(columns={
+                "observed_at_eat": "Observation time (EAT)",
+                "field_code": "Field code", "section_code": "Section code",
+                "plants_checked": "Plants checked", "plants_with_possible_signs": "Plants with possible signs",
+            }), hide_index=True)
+            if st.button("Prepare CSV export", key="prepare_scouting_csv"):
+                st.download_button(
+                    "Download scouting CSV", export_observations(path),
+                    file_name="field-scouting.csv", mime="text/csv",
+                )
+        else:
+            st.info("No observations saved yet.")
+    except (OSError, sqlite3.Error):
+        st.error("The local scouting log could not be accessed. Check available storage and try again.")
+
+
 st.set_page_config(page_title="Maize pest monitoring", page_icon="🌱", layout="centered")
 st.title("Maize pest monitoring")
 view = st.selectbox("View", (FARMER_VIEW, RESEARCH_VIEW), key="view")
 research = view == RESEARCH_VIEW
+if research:
+    research_tool = st.radio("Research tools", ("Monitoring", "Field scouting log"), horizontal=True, key="research_tool")
+    if research_tool == "Field scouting log":
+        render_scouting_log(ROOT / "data" / "local" / "scouting.sqlite3")
+        st.stop()
 climate_source = st.selectbox("Climate data", CLIMATE_SOURCES, key="climate_source")
 language = "English"
 scenario, seed = "Normal maize field", 42

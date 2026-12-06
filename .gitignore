@@ -19,6 +19,9 @@ runs/
 # Generated simulation data
 data/generated/
 
+# Device-local field observations
+data/local/
+
 # Private configuration
 .env
 .env.*

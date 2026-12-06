@@ -93,6 +93,22 @@ path can run offline when Streamlit runs locally. The app checks the file struct
 values. Field location, sensor calibration, and pest forecasting accuracy require
 separate evidence.
 
+## Offline field scouting log
+
+Open **Developer/Research View → Field scouting log** to record a manual observation.
+Use a consistent field code and section code, such as `MZ-01` and `North-1`. Enter the
+date and time in East Africa Time, the number of plants inspected, and how many showed
+possible Fall Armyworm signs. Enter zero when you inspected plants and saw no signs.
+Use one entry per field section and minute. A repeat submission keeps the original entry.
+
+The log is stored on the device running Streamlit in `data/local/scouting.sqlite3` and
+persists across restarts. People using that app installation share one log. The scouting
+screen runs offline and uses no model or weather service. Select **Prepare CSV export**
+and then **Download scouting CSV** to export the full log for backup or analysis.
+
+The entries record suspected signs reported by a scout. Field validation still requires
+a consistent sampling method and comparison with independently checked observations.
+
 ## WP 2.1 microclimate simulator
 
 `microclimate_sim.py` uses the Python standard library. From the repository root:
@@ -203,6 +219,7 @@ The risk estimate is an unvalidated demonstration for every climate source. Dete
 | File | Purpose |
 |---|---|
 | `app.py` | Streamlit web interface |
+| `scouting_log.py` | Offline storage and CSV export for manual field observations |
 | `sensor_csv.py` | Validation and import of uploaded hourly sensor readings |
 | `inference.py` | YOLO inference and Grad-CAM helper |
 | `train.py` | Train model on a local dataset |
