@@ -244,19 +244,35 @@ See [validation results](VALIDATION.md#offline-cpu-benchmark-on-the-development-
 | `export.py` | Export trained model to ONNX |
 | `test.py` | Manual single-image inference demo (not an automated test suite) |
 | `data.yaml` | Local dataset configuration |
-| `requirements.txt` | Application dependencies |
+| `requirements.txt` | Full research installation dependencies |
 
 ## Local setup
+
+Choose the installation that fits the device. Each file includes the requirements of the row above it.
+
+| Requirements file | Workflows |
+|---|---|
+| `requirements-field.txt` | Weather, on-farm sensor CSV, scouting log and climate-based advisory. This option skips the detection libraries. |
+| `requirements-edge.txt` | Field workflows and photo detection with local PyTorch or ONNX weights. |
+| `requirements.txt` | Full research installation, including optional Grad-CAM heatmaps. |
+
+For example, use `requirements-edge.txt` on a device that runs photo checks. The same launch command applies to all three installations.
 
 ```bash
 python -m venv .venv
 # Windows PowerShell:
 .venv\Scripts\Activate.ps1
-python -m pip install -r requirements.txt
+python -m pip install -r requirements-edge.txt
 streamlit run app.py
 ```
 
 Photo detection requires trained weights at one of the locations referenced in `app.py`, such as `runs/detect/pest_detection_model-6/weights/best.pt`. These files are excluded from version control. The dataset specified in `data.yaml` must also be obtained separately before training. Additional dependencies, including PyTorch, may be resolved by the Ultralytics package; GPU configurations require a suitable PyTorch/CUDA installation.
+
+The dashboard runs the photo detector with Ultralytics offline mode enabled by default
+and automatic package installs disabled. Set up packages and weights on the device
+before going offline. Regional weather still needs a connection when you request it.
+Photo checks and the CPU benchmark run without Grad-CAM. The prototype smoke check
+reports a skipped heatmap when that optional package is absent.
 
 ## Notes
 

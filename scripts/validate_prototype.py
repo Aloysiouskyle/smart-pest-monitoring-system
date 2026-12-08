@@ -6,7 +6,7 @@ import os
 import platform
 import sys
 from collections import defaultdict
-from importlib.metadata import version
+from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from time import perf_counter
 
@@ -83,6 +83,11 @@ def main() -> int:
     with Image.open(sample) as opened:
         image = opened.convert("RGB")
 
+    try:
+        gradcam_version = version("grad-cam")
+    except PackageNotFoundError:
+        gradcam_version = None
+
     report = {
         "environment": {
             "python": sys.version.split()[0],
@@ -94,7 +99,7 @@ def main() -> int:
             "onnxruntime": onnxruntime.__version__,
             "onnx_providers": onnxruntime.get_available_providers(),
             "streamlit": streamlit.__version__,
-            "grad_cam": version("grad-cam"),
+            "grad_cam": gradcam_version,
         },
         "sample_image": str(sample.relative_to(ROOT)) if sample.is_relative_to(ROOT) else str(sample),
         "image_size": list(image.size),
@@ -133,7 +138,9 @@ def main() -> int:
         except Exception as error:
             report["backends"][label] = {"checkpoint": str(path.relative_to(ROOT)), "error": str(error)}
 
-    if pytorch_result is None or pytorch_result.boxes is None or len(pytorch_result.boxes) == 0:
+    if gradcam_version is None:
+        report["gradcam"] = {"status": "skipped", "reason": "Optional grad-cam package is not installed"}
+    elif pytorch_result is None or pytorch_result.boxes is None or len(pytorch_result.boxes) == 0:
         report["gradcam"] = {"status": "skipped", "reason": "No PyTorch detection available"}
     else:
         try:

@@ -3,8 +3,6 @@ from PIL import Image
 import torch
 from ultralytics import YOLO
 from ultralytics.engine.results import Results
-from pytorch_grad_cam import GradCAM
-from pytorch_grad_cam.utils.image import show_cam_on_image
 
 
 class YOLOClassTarget:
@@ -44,6 +42,9 @@ def generate_gradcam(
     class_id: int,
     device: int | str,
 ) -> Image.Image:
+    from pytorch_grad_cam import GradCAM
+    from pytorch_grad_cam.utils.image import show_cam_on_image
+
     target_model = model.model
     target_device = torch.device(
         f"cuda:{device}" if isinstance(device, int) else device

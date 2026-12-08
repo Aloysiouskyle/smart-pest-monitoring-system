@@ -1,7 +1,9 @@
+import os
 import sqlite3
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from importlib.util import find_spec
 from io import BytesIO
 from pathlib import Path
 from statistics import mean
@@ -22,6 +24,8 @@ from sensor_csv import SENSOR_COLUMNS, load_sensor_csv
 from weather_archive import WeatherDataError, load_historical_window, load_weather_outlook
 
 
+os.environ.setdefault("YOLO_OFFLINE", "True")
+os.environ.setdefault("YOLO_AUTOINSTALL", "False")
 ROOT = Path(__file__).resolve().parent
 
 if TYPE_CHECKING:
@@ -145,6 +149,10 @@ def render_gradcam(result, image, checkpoint, device, *, research=True):
             f"Grad-CAM requires the matching PyTorch weights at {weights.relative_to(ROOT)}."
             if research else "The explanation heatmap is unavailable for this photo check."
         )
+        return
+    if find_spec("pytorch_grad_cam") is None:
+        st.info("Install the full research requirements to generate a Grad-CAM heatmap."
+                if research else "This installation does not include explanation heatmaps.")
         return
     try:
         from inference import generate_gradcam
@@ -511,7 +519,10 @@ if upload is not None:
             with st.spinner("Checking your maize photo…"):
                 photo = check_photo(upload.getvalue(), checkpoint, confidence)
         except Exception as error:
-            photo_error = f"Photo processing failed: {error}"
+            if isinstance(error, ModuleNotFoundError) and error.name in {"torch", "ultralytics", "onnxruntime"}:
+                photo_error = "Photo detection packages are missing. Install requirements-edge.txt to enable photo checks."
+            else:
+                photo_error = f"Photo processing failed: {error}"
 
 with risk_panel:
     if rows is not None:

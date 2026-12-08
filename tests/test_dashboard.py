@@ -1,6 +1,7 @@
 """Exercise the Streamlit entry point without requiring trained weights."""
 
 from csv import DictWriter
+from importlib.util import find_spec
 from io import BytesIO, StringIO
 from pathlib import Path
 from shutil import copyfile
@@ -249,6 +250,22 @@ class DashboardTests(unittest.TestCase):
             self.assertTrue(any("test prediction failure" in e.value for e in self.app.error))
             self.assertFalse(any(m.label == "Detections" for m in self.app.metric))
 
+    def test_field_install_keeps_monitoring_when_photo_packages_are_absent(self):
+        self.weights.touch()
+        original_import = __import__
+
+        def import_field_packages(name, *args, **kwargs):
+            if name in {"torch", "ultralytics", "onnxruntime"}:
+                raise ModuleNotFoundError(name=name)
+            return original_import(name, *args, **kwargs)
+
+        with patch("builtins.__import__", side_effect=import_field_packages):
+            self.app.run()
+            self.research_view().run()
+            self.upload_photo()
+        self.assert_assessment("Low", "Photo check unavailable")
+        self.assertTrue(any("requirements-edge.txt" in message.value for message in self.app.error))
+
     def test_farmer_failed_prediction_keeps_risk_and_action_visible(self):
         self.weights.touch()
         with patch("ultralytics.YOLO"), patch("inference.predict_image", side_effect=RuntimeError("test prediction failure")):
@@ -301,6 +318,27 @@ class DashboardTests(unittest.TestCase):
             self.assertAlmostEqual(box["Confidence"], 0.8)
             self.assertEqual(box["x2"], 20)
             self.assertIn("Message for the farmer", self.markdown_text())
+
+    def test_detection_only_install_skips_loading_the_explanation_model(self):
+        self.weights.touch()
+        result = self.detection_result()
+
+        def find_detection_packages(name, package=None):
+            return None if name == "pytorch_grad_cam" else find_spec(name, package)
+
+        with (
+            patch("importlib.util.find_spec", side_effect=find_detection_packages),
+            patch("ultralytics.YOLO") as model,
+            patch("inference.predict_image", return_value=result),
+        ):
+            self.app.run()
+            self.research_view().run()
+            self.app.checkbox(key="gradcam").check().run()
+            self.upload_photo()
+        self.assert_assessment("Moderate", "Photo suggests possible armyworm signs")
+        self.assertTrue(any("full research requirements" in message.value for message in self.app.info))
+        self.assertFalse(self.app.error)
+        model.assert_called_once()
 
     def test_research_heatmap_is_reused_on_unrelated_rerun(self):
         self.weights.touch()
