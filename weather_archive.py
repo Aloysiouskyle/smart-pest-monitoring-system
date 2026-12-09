@@ -167,7 +167,9 @@ def load_weather_outlook(
     """
     lat = _measurement(latitude, "latitude", -90, 90)
     lon = _measurement(longitude, "longitude", -180, 180)
-    first_hour = (now or datetime.now(EAT)).astimezone(EAT).replace(minute=0, second=0, microsecond=0)
+    if now is not None and (not isinstance(now, datetime) or now.tzinfo is None or now.utcoffset() is None):
+        raise WeatherDataError("The current time must include a timezone offset")
+    first_hour = (now if now is not None else datetime.now(EAT)).astimezone(EAT).replace(minute=0, second=0, microsecond=0)
     last_hour = first_hour + timedelta(hours=HOURS - 1)
     query = urlencode({
         "latitude": lat, "longitude": lon, "hourly": ",".join((*WEATHER_UNITS, FORECAST_SOIL)),

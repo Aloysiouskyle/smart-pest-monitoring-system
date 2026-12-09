@@ -97,6 +97,11 @@ class ForecastWindowTests(unittest.TestCase):
         self.assertIn("Weather Forecast API", window.source)
         self.assertIn("not a scientifically validated", assess_risk(window.records).limitation)
 
+    def test_rejects_timezone_naive_or_invalid_reference_time(self):
+        for current in (datetime(2026, 11, 17, 0, 30), "2026-11-17T00:30"):
+            with self.subTest(current=current), self.assertRaisesRegex(WeatherDataError, "timezone offset"):
+                load_weather_outlook(0.35, 32.75, opener=Mock(), now=current)
+
     def test_rejects_complete_outlook_from_the_wrong_hours(self):
         payload = weather_payload("soil_moisture_0_to_1cm")
         payload["hourly"]["time"] = [
