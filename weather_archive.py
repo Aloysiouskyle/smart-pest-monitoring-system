@@ -53,6 +53,32 @@ class ForecastWindow:
     source: str = "Open-Meteo Weather Forecast API (regional weather-model outlook)"
 
 
+
+FORECAST_MAX_AGE = timedelta(hours=6)  # Configurable prototype policy, not a validated agronomic threshold.
+
+
+def is_forecast_fresh(
+    window: ForecastWindow, *, now: datetime | None = None,
+    max_age: timedelta = FORECAST_MAX_AGE,
+) -> bool:
+    """Return whether a cached forecast was retrieved recently enough to display.
+
+    Freshness concerns the download time, not the forecast's scientific accuracy.
+    Reject invalid or future timestamps rather than silently trusting the cache.
+    """
+    if not isinstance(max_age, timedelta) or max_age <= timedelta(0):
+        raise WeatherDataError("Forecast freshness limit must be a positive duration")
+    retrieved = window.retrieved_at
+    current = datetime.now(EAT) if now is None else now
+    for value in (retrieved, current):
+        if not isinstance(value, datetime) or value.tzinfo is None or value.utcoffset() is None:
+            raise WeatherDataError("Forecast timestamps must include a timezone offset")
+    age = current.astimezone(EAT) - retrieved.astimezone(EAT)
+    if age < timedelta(0):
+        raise WeatherDataError("Forecast retrieval time cannot be in the future")
+    return age <= max_age
+
+
 def _measurement(value: object, name: str, low: float, high: float) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise WeatherDataError(f"Missing or nonnumeric {name} in weather response")
