@@ -10,7 +10,8 @@ from urllib.parse import parse_qs, urlsplit
 from unittest.mock import Mock
 
 from forecasting_agent import assess_risk
-from weather_archive import WeatherDataError, load_historical_window, load_weather_outlook
+from weather_archive import (ForecastWindow, WeatherDataError, is_forecast_fresh,
+                             load_historical_window, load_weather_outlook)
 
 
 def weather_payload(soil_variable="soil_moisture_0_to_7cm"):
@@ -124,3 +125,44 @@ class ForecastWindowTests(unittest.TestCase):
         for raw in (b"invalid JSON", b"\xff"):
             with self.subTest(raw=raw), self.assertRaisesRegex(WeatherDataError, "unreadable"):
                 load_weather_outlook(0.35, 32.75, opener=Mock(return_value=BytesIO(raw)), now=self.now)
+
+
+class ForecastFreshnessTests(unittest.TestCase):
+    reference = datetime(2026, 12, 10, 12, tzinfo=timezone.utc)
+
+    def window(self, retrieved):
+        return ForecastWindow([], 0.35, 32.75, 0.3163, 32.7656, retrieved)
+
+    def test_fresh_at_threshold_and_stale_after(self):
+        for elapsed, fresh in ((timedelta(0), True),
+                               (timedelta(hours=5), True),
+                               (timedelta(hours=6), True),
+                               (timedelta(hours=6, seconds=1), False)):
+            with self.subTest(elapsed=elapsed):
+                self.assertIs(
+                    is_forecast_fresh(self.window(self.reference - elapsed), now=self.reference),
+                    fresh,
+                )
+
+    def test_timezone_offsets_compare_same_instant(self):
+        retrieved = (self.reference - timedelta(hours=2)).astimezone(timezone(timedelta(hours=3)))
+        self.assertTrue(is_forecast_fresh(self.window(retrieved), now=self.reference))
+
+    def test_custom_limit(self):
+        window = self.window(self.reference - timedelta(hours=2))
+        self.assertFalse(is_forecast_fresh(window, now=self.reference, max_age=timedelta(hours=1)))
+        self.assertTrue(is_forecast_fresh(window, now=self.reference, max_age=timedelta(hours=3)))
+
+    def test_rejects_invalid_and_future_timestamps(self):
+        invalid = (datetime(2026, 12, 10, 12),
+                   "2026-12-10T12:00",
+                   self.reference + timedelta(seconds=1))
+        for retrieved in invalid:
+            with self.subTest(retrieved=retrieved), self.assertRaises(WeatherDataError):
+                is_forecast_fresh(self.window(retrieved), now=self.reference)
+        for current in (datetime(2026, 12, 10, 12), "2026-12-10T12:00"):
+            with self.subTest(current=current), self.assertRaises(WeatherDataError):
+                is_forecast_fresh(self.window(self.reference), now=current)
+        for limit in (timedelta(0), timedelta(hours=-1), "6 hours"):
+            with self.subTest(limit=limit), self.assertRaises(WeatherDataError):
+                is_forecast_fresh(self.window(self.reference), now=self.reference, max_age=limit)

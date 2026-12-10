@@ -21,7 +21,7 @@ from scouting_log import (
     CODE_LENGTH, EAT, RECENT_LIMIT, export_observations, recent_observations, save_observation,
 )
 from sensor_csv import SENSOR_COLUMNS, load_sensor_csv
-from weather_archive import WeatherDataError, load_historical_window, load_weather_outlook
+from weather_archive import WeatherDataError, is_forecast_fresh, load_historical_window, load_weather_outlook
 
 
 os.environ.setdefault("YOLO_OFFLINE", "True")
@@ -480,20 +480,36 @@ elif climate_source in (HISTORICAL_SOURCE, OUTLOOK_SOURCE):
         if isinstance(weather, str):
             weather_error = weather
         elif weather is not None:
-            rows = weather.records
-            source_label = (f"{weather.source}: retrieved {weather.retrieved_at:%Y-%m-%d %H:%M EAT}"
-                            if wants_outlook else f"{weather.source}: {weather.first_date} to {weather.last_date}")
-            st.caption(source_label)
-            st.caption(
-                f"Requested ({weather.requested_latitude:.4f}, {weather.requested_longitude:.4f}); "
-                f"weather grid ({weather.grid_latitude:.4f}, {weather.grid_longitude:.4f}). "
-                "Regional model estimates, not a sensor at this farm."
-            )
+            freshness_error = None
             if wants_outlook:
-                first = datetime.fromisoformat(rows[0]["timestamp"])
-                last = datetime.fromisoformat(rows[-1]["timestamp"])
-                st.caption(f"Outlook from {first:%Y-%m-%d %H:%M} to {last:%Y-%m-%d %H:%M} EAT.")
-            st.caption(f"Modelled soil moisture depth: {'0–1 cm' if wants_outlook else '0–7 cm'}.")
+                try:
+                    if not is_forecast_fresh(weather):
+                        freshness_error = (
+                            "This cached regional weather outlook is over six hours old. "
+                            "Click Load to retrieve updated weather before viewing a scouting priority."
+                        )
+                except WeatherDataError as error:
+                    freshness_error = (
+                        f"Cannot verify when this weather outlook was retrieved: {error}. "
+                        "Click Load to retrieve updated weather."
+                    )
+            if freshness_error is not None:
+                st.warning(freshness_error)
+            else:
+                rows = weather.records
+                source_label = (f"{weather.source}: retrieved {weather.retrieved_at:%Y-%m-%d %H:%M EAT}"
+                                if wants_outlook else f"{weather.source}: {weather.first_date} to {weather.last_date}")
+                st.caption(source_label)
+                st.caption(
+                    f"Requested ({weather.requested_latitude:.4f}, {weather.requested_longitude:.4f}); "
+                    f"weather grid ({weather.grid_latitude:.4f}, {weather.grid_longitude:.4f}). "
+                    "Regional model estimates, not a sensor at this farm."
+                )
+                if wants_outlook:
+                    first = datetime.fromisoformat(rows[0]["timestamp"])
+                    last = datetime.fromisoformat(rows[-1]["timestamp"])
+                    st.caption(f"Outlook from {first:%Y-%m-%d %H:%M} to {last:%Y-%m-%d %H:%M} EAT.")
+                st.caption(f"Modelled soil moisture depth: {'0–1 cm' if wants_outlook else '0–7 cm'}.")
         else:
             st.info("Load regional weather to see the demonstration scouting priority.")
 
