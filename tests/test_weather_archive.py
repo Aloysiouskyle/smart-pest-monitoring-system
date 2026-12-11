@@ -2,6 +2,7 @@
 
 import json
 import unittest
+from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 from http.client import IncompleteRead
 from io import BytesIO
@@ -10,8 +11,8 @@ from urllib.parse import parse_qs, urlsplit
 from unittest.mock import Mock
 
 from forecasting_agent import assess_risk
-from weather_archive import (ForecastWindow, WeatherDataError, is_forecast_fresh,
-                             load_historical_window, load_weather_outlook)
+from weather_archive import (EAT, ForecastWindow, WeatherDataError, is_forecast_fresh,
+                             load_historical_window, load_weather_outlook, remaining_forecast_records)
 
 
 def weather_payload(soil_variable="soil_moisture_0_to_7cm"):
@@ -95,6 +96,7 @@ class ForecastWindowTests(unittest.TestCase):
         self.assertEqual(window.records[0]["timestamp"], "2026-11-17T00:00:00+03:00")
         self.assertEqual(window.records[-1]["timestamp"], "2026-11-19T23:00:00+03:00")
         self.assertEqual(window.records[0]["soil_moisture_pct"], 31.0)
+        self.assertEqual(window.retrieved_at, self.now.astimezone(EAT))
         self.assertIn("Weather Forecast API", window.source)
         self.assertIn("not a scientifically validated", assess_risk(window.records).limitation)
 
@@ -166,3 +168,67 @@ class ForecastFreshnessTests(unittest.TestCase):
         for limit in (timedelta(0), timedelta(hours=-1), "6 hours"):
             with self.subTest(limit=limit), self.assertRaises(WeatherDataError):
                 is_forecast_fresh(self.window(self.reference), now=self.reference, max_age=limit)
+
+
+class RemainingForecastTests(unittest.TestCase):
+    # 21:30 UTC is 00:30 the next day in Uganda.
+    now = ForecastWindowTests.now
+
+    def setUp(self):
+        self.window = load_weather_outlook(
+            0.35, 32.75, opener=opener(weather_payload("soil_moisture_0_to_1cm")), now=self.now,
+        )
+
+    def test_minutes_within_hour_and_exact_hour_boundary(self):
+        for minutes, first_index in ((0, 0), (29, 0), (30, 1), (5 * 60, 5), (6 * 60, 6)):
+            with self.subTest(minutes=minutes):
+                current = self.now + timedelta(minutes=minutes)
+                remaining = remaining_forecast_records(self.window, now=current)
+                self.assertEqual(len(remaining), 72 - first_index)
+                self.assertEqual(remaining, self.window.records[first_index:])
+        self.assertEqual(len(self.window.records), 72)
+
+    def test_equal_instants_in_different_timezones_give_equal_coverage(self):
+        current = self.now + timedelta(hours=5)
+        offset = timezone(timedelta(hours=-4, minutes=-30))
+        window = replace(self.window, retrieved_at=self.now.astimezone(offset))
+        self.assertEqual(
+            remaining_forecast_records(window, now=current.astimezone(offset)),
+            remaining_forecast_records(window, now=current.astimezone(EAT)),
+        )
+        self.assertEqual(remaining_forecast_records(window, now=current)[0]["timestamp"],
+                         "2026-11-17T05:00:00+03:00")
+
+    def test_request_crossing_hour_boundary_loses_earlier_hour_at_retrieval(self):
+        retrieved = self.now + timedelta(minutes=30, seconds=2)
+        window = replace(self.window, retrieved_at=retrieved)
+        self.assertEqual(remaining_forecast_records(window, now=retrieved), window.records[1:])
+
+    def test_rejects_stale_and_invalid_clock_values(self):
+        with self.assertRaisesRegex(WeatherDataError, "stale"):
+            remaining_forecast_records(self.window, now=self.now + timedelta(hours=6, microseconds=1))
+        with self.assertRaisesRegex(WeatherDataError, "stale"):
+            remaining_forecast_records(self.window, now=self.now + timedelta(hours=2),
+                                       max_age=timedelta(hours=1))
+        with self.assertRaisesRegex(WeatherDataError, "timezone offset"):
+            remaining_forecast_records(self.window, now=self.now.replace(tzinfo=None))
+        with self.assertRaisesRegex(WeatherDataError, "future"):
+            remaining_forecast_records(self.window, now=self.now - timedelta(seconds=1))
+
+    def test_rejects_gap_short_window_and_bad_timestamps(self):
+        records = self.window.records
+        gap = records[:10] + records[11:] + records[-1:]
+        bad_stamp = [{**records[0], "timestamp": "malformed"}, *records[1:]]
+        naive_stamp = [{**records[0], "timestamp": "2026-11-17T00:00:00"}, *records[1:]]
+        for invalid in (gap, records[:-1], bad_stamp, naive_stamp):
+            with self.subTest(first=invalid[0], length=len(invalid)):
+                with self.assertRaisesRegex(WeatherDataError, "invalid hourly records"):
+                    remaining_forecast_records(replace(self.window, records=invalid), now=self.now)
+
+    def test_rejects_future_only_or_fully_elapsed_window(self):
+        with self.assertRaisesRegex(WeatherDataError, "starts after the current Uganda hour"):
+            earlier = self.now - timedelta(hours=1)
+            remaining_forecast_records(replace(self.window, retrieved_at=earlier), now=earlier)
+        with self.assertRaisesRegex(WeatherDataError, "All hours .* have elapsed"):
+            remaining_forecast_records(self.window, now=self.now + timedelta(hours=72),
+                                       max_age=timedelta(hours=73))

@@ -21,7 +21,9 @@ from scouting_log import (
     CODE_LENGTH, EAT, RECENT_LIMIT, export_observations, recent_observations, save_observation,
 )
 from sensor_csv import SENSOR_COLUMNS, load_sensor_csv
-from weather_archive import WeatherDataError, is_forecast_fresh, load_historical_window, load_weather_outlook
+from weather_archive import (
+    HOURS, WeatherDataError, load_historical_window, load_weather_outlook, remaining_forecast_records,
+)
 
 
 os.environ.setdefault("YOLO_OFFLINE", "True")
@@ -284,7 +286,7 @@ def render_research_photo(photo, photo_error, explain):
 
 
 def render_weather(rows, source_label, research):
-    st.caption(f"{source_label} · 72 hourly values.")
+    st.caption(f"{source_label} · {len(rows)} hourly values.")
     if research:
         st.caption(f"{rows[0]['timestamp']} to {rows[-1]['timestamp']}")
     columns = st.columns(2)
@@ -292,7 +294,7 @@ def render_weather(rows, source_label, research):
     columns[1].metric("Average humidity", f"{mean(r['relative_humidity_pct'] for r in rows):.1f}%")
     columns[0].metric("Total rainfall", f"{sum(r['rainfall_mm_per_hour'] for r in rows):.1f} mm")
     columns[1].metric("Average soil moisture", f"{mean(r['soil_moisture_pct'] for r in rows):.1f}%")
-    st.caption("Temperature and relative humidity over the 72-hour window (Uganda time)")
+    st.caption("Temperature and relative humidity (Uganda time)")
     st.line_chart(pd.DataFrame({
         "Time": pd.to_datetime([r["timestamp"] for r in rows]),
         "Temperature (°C)": [r["temperature_c"] for r in rows],
@@ -480,24 +482,17 @@ elif climate_source in (HISTORICAL_SOURCE, OUTLOOK_SOURCE):
         if isinstance(weather, str):
             weather_error = weather
         elif weather is not None:
-            freshness_error = None
-            if wants_outlook:
-                try:
-                    if not is_forecast_fresh(weather):
-                        freshness_error = (
-                            "This cached regional weather outlook is over six hours old. "
-                            "Click Load to retrieve updated weather before viewing a scouting priority."
-                        )
-                except WeatherDataError as error:
-                    freshness_error = (
-                        f"Cannot verify when this weather outlook was retrieved: {error}. "
-                        "Click Load to retrieve updated weather."
-                    )
-            if freshness_error is not None:
-                st.warning(freshness_error)
+            try:
+                rows = remaining_forecast_records(weather) if wants_outlook else weather.records
+            except WeatherDataError as error:
+                st.warning(f"{error}. Click Load to retrieve updated weather.")
             else:
-                rows = weather.records
-                source_label = (f"{weather.source}: retrieved {weather.retrieved_at:%Y-%m-%d %H:%M EAT}"
+                if wants_outlook and len(rows) < HOURS:
+                    st.warning(
+                        f"{len(rows)} of {HOURS} hourly values remain in this outlook. "
+                        "Click Load to refresh before viewing a scouting priority."
+                    )
+                source_label = (f"{weather.source}: retrieved {weather.retrieved_at.astimezone(EAT):%Y-%m-%d %H:%M EAT}"
                                 if wants_outlook else f"{weather.source}: {weather.first_date} to {weather.last_date}")
                 st.caption(source_label)
                 st.caption(
@@ -541,9 +536,9 @@ if upload is not None:
                 photo_error = f"Photo processing failed: {error}"
 
 with risk_panel:
-    if rows is not None:
+    if rows is not None and (active_source != OUTLOOK_SOURCE or len(rows) == HOURS):
         render_risk(rows, photo, upload is not None and photo is None, research, language, active_source)
-    elif climate_source != SENSOR_SOURCE:
+    elif rows is None and climate_source != SENSOR_SOURCE:
         st.info("No climate window loaded. Select a location and load regional weather.")
 if research:
     if checkpoint is not None:
