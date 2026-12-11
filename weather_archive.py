@@ -14,6 +14,7 @@ from urllib.parse import urlencode
 from urllib.request import urlopen
 from zoneinfo import ZoneInfo
 
+from forecasting_agent import validate_telemetry
 from microclimate_sim import TelemetryRecord
 
 
@@ -53,7 +54,6 @@ class ForecastWindow:
     source: str = "Open-Meteo Weather Forecast API (regional weather-model outlook)"
 
 
-
 FORECAST_MAX_AGE = timedelta(hours=6)  # Configurable prototype policy, not a validated agronomic threshold.
 
 
@@ -77,6 +77,35 @@ def is_forecast_fresh(
     if age < timedelta(0):
         raise WeatherDataError("Forecast retrieval time cannot be in the future")
     return age <= max_age
+
+
+def remaining_forecast_records(
+    window: ForecastWindow, *, now: datetime | None = None,
+    max_age: timedelta = FORECAST_MAX_AGE,
+) -> list[TelemetryRecord]:
+    """Keep the current Uganda hour and later rows from a fresh cached outlook.
+
+    The returned window may be shorter than 72 hours. A 72-hour assessment
+    requires a refresh in that case.
+    """
+    current = datetime.now(EAT) if now is None else now
+    if not is_forecast_fresh(window, now=current, max_age=max_age):
+        hours = max_age / timedelta(hours=1)
+        raise WeatherDataError(f"The cached outlook is stale (older than {hours:g} hours)")
+
+    current_hour = current.astimezone(EAT).replace(minute=0, second=0, microsecond=0)
+    try:
+        instants = validate_telemetry(window.records)
+    except ValueError as error:
+        raise WeatherDataError(f"The cached outlook has invalid hourly records: {error}") from error
+
+    if instants[0] > current_hour:
+        raise WeatherDataError("The cached outlook starts after the current Uganda hour")
+    elapsed_hours = (current_hour - instants[0]) // timedelta(hours=1)
+    remaining = window.records[elapsed_hours:]
+    if not remaining:
+        raise WeatherDataError("All hours in the cached outlook have elapsed")
+    return remaining
 
 
 def _measurement(value: object, name: str, low: float, high: float) -> float:
@@ -206,4 +235,5 @@ def load_weather_outlook(
     })
     payload = _fetch_payload(f"{FORECAST_ENDPOINT}?{query}", opener)
     records, grid_lat, grid_lon = _parse_records(payload, first_hour, FORECAST_SOIL)
-    return ForecastWindow(records, lat, lon, grid_lat, grid_lon, datetime.now(EAT))
+    retrieved_at = datetime.now(EAT) if now is None else now.astimezone(EAT)
+    return ForecastWindow(records, lat, lon, grid_lat, grid_lon, retrieved_at)
