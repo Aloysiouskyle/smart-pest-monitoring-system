@@ -5,6 +5,7 @@ They are not readings from a sensor installed in a farmer's maize field.
 """
 
 import json
+import time
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from http.client import HTTPException
@@ -88,18 +89,23 @@ def _measurement(value: object, name: str, low: float, high: float) -> float:
 
 
 def _fetch_payload(url: str, opener: Callable) -> dict:
-    try:
-        with opener(url, timeout=15) as response:
-            payload = json.load(response)
-    except HTTPError as error:
-        raise WeatherDataError(f"Open-Meteo returned HTTP {error.code}.") from error
-    except (OSError, HTTPException) as error:
-        raise WeatherDataError("Could not reach or read Open-Meteo.") from error
-    except ValueError as error:
-        raise WeatherDataError("Open-Meteo returned unreadable weather data.") from error
-    if not isinstance(payload, dict) or payload.get("error"):
-        raise WeatherDataError("Open-Meteo did not return weather data.")
-    return payload
+    for attempt in range(3):
+        try:
+            with opener(url, timeout=15) as response:
+                payload = json.load(response)
+        except HTTPError as error:
+            if error.code not in (408, 429, 500, 502, 503, 504) or attempt == 2:
+                raise WeatherDataError(f"Open-Meteo returned HTTP {error.code}.") from error
+        except (OSError, HTTPException) as error:
+            if attempt == 2:
+                raise WeatherDataError("Could not reach or read Open-Meteo.") from error
+        except ValueError as error:
+            raise WeatherDataError("Open-Meteo returned unreadable weather data.") from error
+        else:
+            if not isinstance(payload, dict) or payload.get("error"):
+                raise WeatherDataError("Open-Meteo did not return weather data.")
+            return payload
+        time.sleep(2 ** attempt)
 
 
 def _parse_records(
