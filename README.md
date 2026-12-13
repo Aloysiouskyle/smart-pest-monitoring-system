@@ -70,8 +70,10 @@ dated pest observations, baseline comparison and held-out field validation.
 For a supervisor demonstration, show the simulation first, then load the weather
 outlook for a farm location. Explain that this expands a photo-only workflow to
 field-level context while the early-warning claim remains under evaluation. The
-outlook is kept in the active Streamlit session. Click **Load** again to get a fresh
-72-hour window.
+outlook is kept in the active Streamlit session. On each dashboard rerun, it keeps
+the current Uganda hour and later hours. If fewer than 72 hours remain, the chart
+shows the remaining weather and asks you to click **Load** before it can calculate
+a scouting priority. A cached outlook older than six hours also requires a refresh.
 
 ## On-farm sensor CSV
 

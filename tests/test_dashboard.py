@@ -16,7 +16,7 @@ from streamlit.testing.v1 import AppTest
 from forecasting_agent import LIMITATION
 from microclimate_sim import generate_telemetry
 from sensor_csv import SENSOR_COLUMNS
-from weather_archive import ForecastWindow, HistoricalWindow, WeatherDataError
+from weather_archive import EAT, ForecastWindow, HistoricalWindow, WeatherDataError, remaining_forecast_records
 from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
@@ -51,6 +51,22 @@ class DashboardTests(unittest.TestCase):
     def upload_photo(self):
         self.app.file_uploader[0].upload("maize.png", self.photo).run()
 
+    def use_weather_outlook(self):
+        self.app.run()
+        self.app.selectbox(key="climate_source").select("Next 72 hours: regional weather outlook").run()
+        self.outlook_now = datetime(2026, 12, 10, 23, 30, tzinfo=EAT)
+        self.enterContext(patch(
+            "weather_archive.remaining_forecast_records",
+            side_effect=lambda window: remaining_forecast_records(window, now=self.outlook_now),
+        ))
+
+    def outlook_window(self, scenario="normal", *, offset=timedelta(0)):
+        retrieved = self.outlook_now + offset
+        start = retrieved.replace(minute=0, second=0, microsecond=0)
+        return ForecastWindow(
+            generate_telemetry(scenario, start=start), 0.35, 32.75, 0.3163, 32.7656, retrieved,
+        )
+
     def test_farmer_view_default_without_photo(self):
         self.app.run()
         self.assertEqual(self.app.selectbox(key="view").value, "Farmer View")
@@ -82,12 +98,8 @@ class DashboardTests(unittest.TestCase):
         self.assertIn("Historical weather readings", [e.label for e in self.app.expander])
 
     def test_future_weather_is_labelled_as_weather_outlook(self):
-        self.app.run()
-        self.app.selectbox(key="climate_source").select("Next 72 hours: regional weather outlook").run()
-        window = ForecastWindow(
-            generate_telemetry("normal"), 0.35, 32.75, 0.3163, 32.7656,
-            datetime.now(ZoneInfo("Africa/Kampala")),
-        )
+        self.use_weather_outlook()
+        window = self.outlook_window()
         with patch("weather_archive.load_weather_outlook", return_value=window) as loader:
             self.app.button(key="load_weather").click().run()
         self.assertFalse(self.app.exception)
@@ -98,40 +110,63 @@ class DashboardTests(unittest.TestCase):
         self.assertIn("Weather outlook", [e.label for e in self.app.expander])
 
     def test_stale_outlook_hides_risk_and_requests_refresh(self):
-        self.app.run()
-        self.app.selectbox(key="climate_source").select("Next 72 hours: regional weather outlook").run()
-        stale = ForecastWindow(
-            generate_telemetry("higher_risk"), 0.35, 32.75, 0.3163, 32.7656,
-            datetime.now(ZoneInfo("Africa/Kampala")) - timedelta(hours=7),
-        )
+        self.use_weather_outlook()
+        stale = self.outlook_window("higher_risk", offset=-timedelta(hours=7))
         with patch("weather_archive.load_weather_outlook", return_value=stale):
             self.app.button(key="load_weather").click().run()
         self.assertFalse(self.app.exception)
         self.assertNotIn("Illustrative scouting priority", [m.label for m in self.app.metric])
-        self.assertTrue(any("over six hours old" in w.value for w in self.app.warning))
+        self.assertTrue(any("stale (older than 6 hours)" in w.value for w in self.app.warning))
         self.assertTrue(any("Click Load" in w.value for w in self.app.warning))
         self.assertFalse(any("weather grid" in c.value for c in self.app.caption))
 
+    def test_cached_outlook_shows_remaining_hours_and_waits_for_refresh_to_score(self):
+        self.use_weather_outlook()
+        self.research_view().run()
+        original = self.outlook_window("higher_risk")
+        with patch("weather_archive.load_weather_outlook", return_value=original) as loader:
+            self.app.button(key="load_weather").click().run()
+            self.assertFalse(self.app.exception)
+            self.assertEqual(self.metric("Illustrative scouting priority"), "Moderate")
+
+            self.outlook_now += timedelta(hours=5)
+            with patch("forecasting_agent.assess_risk") as assessor:
+                self.app.run()
+            self.assertFalse(self.app.exception)
+            assessor.assert_not_called()
+            loader.assert_called_once()
+            self.assertNotIn("Illustrative scouting priority", [m.label for m in self.app.metric])
+            self.assertNotIn("Simulated Fall Armyworm risk", [m.label for m in self.app.metric])
+            self.assertTrue(any("67 of 72 hourly values remain" in w.value for w in self.app.warning))
+            self.assertTrue(any("Click Load to refresh" in w.value for w in self.app.warning))
+            self.assertTrue(any("Outlook from 2026-12-11 04:00" in c.value for c in self.app.caption))
+            self.assertEqual(len(self.app.dataframe[0].value), 67)
+            self.assertEqual(self.app.dataframe[0].value.iloc[0]["timestamp"],
+                             original.records[5]["timestamp"])
+
+            loader.return_value = self.outlook_window("higher_risk")
+            self.app.button(key="load_weather").click().run()
+        self.assertFalse(self.app.exception)
+        self.assertFalse(self.app.warning)
+        self.assertEqual(loader.call_count, 2)
+        self.assertEqual(self.metric("Illustrative scouting priority"), "Moderate")
+        self.assertEqual(len(self.app.dataframe[0].value), 72)
+
     def test_forecast_with_invalid_retrieval_time_shows_warning(self):
-        self.app.run()
-        self.app.selectbox(key="climate_source").select("Next 72 hours: regional weather outlook").run()
+        self.use_weather_outlook()
         invalid = ForecastWindow(
-            generate_telemetry("normal"), 0.35, 32.75, 0.3163, 32.7656,
-            datetime(2026, 12, 10, 12),
+            self.outlook_window().records, 0.35, 32.75, 0.3163, 32.7656,
+            self.outlook_now.replace(tzinfo=None),
         )
         with patch("weather_archive.load_weather_outlook", return_value=invalid):
             self.app.button(key="load_weather").click().run()
         self.assertFalse(self.app.exception)
         self.assertNotIn("Illustrative scouting priority", [m.label for m in self.app.metric])
-        self.assertTrue(any("Cannot verify" in w.value for w in self.app.warning))
+        self.assertTrue(any("timezone offset" in w.value for w in self.app.warning))
 
     def test_failed_outlook_refresh_replaces_old_weather_with_simulation_until_retry(self):
-        self.app.run()
-        self.app.selectbox(key="climate_source").select("Next 72 hours: regional weather outlook").run()
-        window = ForecastWindow(
-            generate_telemetry("higher_risk"), 0.35, 32.75, 0.3163, 32.7656,
-            datetime.now(ZoneInfo("Africa/Kampala")),
-        )
+        self.use_weather_outlook()
+        window = self.outlook_window("higher_risk")
         failure = WeatherDataError("Could not reach or read Open-Meteo.")
         with patch("weather_archive.load_weather_outlook", side_effect=[window, failure, window]) as loader:
             self.app.button(key="load_weather").click().run()
