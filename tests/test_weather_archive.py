@@ -8,10 +8,10 @@ from http.client import IncompleteRead
 from io import BytesIO
 from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, urlsplit
-from unittest.mock import Mock
+from unittest.mock import Mock, call, patch
 
 from forecasting_agent import assess_risk
-from weather_archive import (EAT, ForecastWindow, WeatherDataError, is_forecast_fresh,
+from weather_archive import (_fetch_payload, EAT, ForecastWindow, WeatherDataError, is_forecast_fresh,
                              load_historical_window, load_weather_outlook, remaining_forecast_records)
 
 
@@ -232,3 +232,40 @@ class RemainingForecastTests(unittest.TestCase):
         with self.assertRaisesRegex(WeatherDataError, "All hours .* have elapsed"):
             remaining_forecast_records(self.window, now=self.now + timedelta(hours=72),
                                        max_age=timedelta(hours=73))
+
+
+class WeatherRetryTests(unittest.TestCase):
+    def test_recovers_from_transient_errors(self):
+        for error in (URLError("offline"), TimeoutError(),
+                      HTTPError("https://api.open-meteo.com", 503, "Unavailable", None, None),
+                      HTTPError("https://api.open-meteo.com", 429, "Rate limited", None, None)):
+            with self.subTest(error=error), patch("weather_archive.time.sleep") as sleep:
+                request = Mock(side_effect=[error, BytesIO(b'{"ok": true}')])
+                self.assertEqual(_fetch_payload("https://api.open-meteo.com", request), {"ok": True})
+                self.assertEqual(request.call_count, 2)
+                sleep.assert_called_once_with(1)
+
+    def test_exhaustion_is_bounded(self):
+        request = Mock(side_effect=URLError("offline"))
+        with patch("weather_archive.time.sleep") as sleep:
+            with self.assertRaisesRegex(WeatherDataError, "Could not reach"):
+                _fetch_payload("https://api.open-meteo.com", request)
+            self.assertEqual(request.call_count, 3)
+            self.assertEqual(sleep.call_args_list, [call(1), call(2)])
+
+    def test_permanent_errors_are_not_retried(self):
+        for response in (HTTPError("https://api.open-meteo.com", 400, "Bad request", None, None),
+                         BytesIO(b"invalid JSON"), BytesIO(b'{"error": true}'), BytesIO(b"[]")):
+            with self.subTest(response=response), patch("weather_archive.time.sleep") as sleep:
+                request = Mock(side_effect=[response])
+                with self.assertRaises(WeatherDataError):
+                    _fetch_payload("https://api.open-meteo.com", request)
+                self.assertEqual(request.call_count, 1)
+                sleep.assert_not_called()
+
+    def test_success_on_first_attempt_does_not_sleep(self):
+        request = Mock(return_value=BytesIO(b'{"ok": true}'))
+        with patch("weather_archive.time.sleep") as sleep:
+            self.assertEqual(_fetch_payload("https://api.open-meteo.com", request), {"ok": True})
+            request.assert_called_once_with("https://api.open-meteo.com", timeout=15)
+            sleep.assert_not_called()
