@@ -2,6 +2,7 @@
 
 import unittest
 from collections import defaultdict
+from datetime import datetime, timedelta, timezone
 
 from forecasting_agent import RiskRules, assess_risk
 from microclimate_sim import generate_telemetry
@@ -102,3 +103,43 @@ class ForecastingTests(unittest.TestCase):
                         {"fall-armyworm-larva": [0.9, float("nan")]}):
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                 assess_risk(window(), invalid)
+
+    def test_equivalent_timezone_offsets_preserve_assessment(self):
+        rows = window(18)
+        expected = assess_risk(rows)
+        for offset in (timezone.utc, timezone(timedelta(hours=-4, minutes=-30))):
+            converted = [
+                dict(row, timestamp=datetime.fromisoformat(row["timestamp"]).astimezone(offset).isoformat())
+                for row in rows
+            ]
+            with self.subTest(offset=offset):
+                self.assertEqual(assess_risk(converted), expected)
+
+    def test_duplicate_instant_with_different_offset_is_rejected(self):
+        rows = window()
+        rows[1]["timestamp"] = datetime.fromisoformat(rows[0]["timestamp"]).astimezone(timezone.utc).isoformat()
+        with self.assertRaisesRegex(ValueError, "follow the previous observation by one hour"):
+            assess_risk(rows)
+
+    def test_measurement_boundaries_and_missing_fields(self):
+        bounds = {
+            "temperature_c": (-50, 60),
+            "relative_humidity_pct": (0, 100),
+            "rainfall_mm_per_hour": (0, 300),
+            "soil_moisture_pct": (0, 100),
+        }
+        for field, (low, high) in bounds.items():
+            for value in (low, high):
+                rows = window()
+                rows[0][field] = value
+                with self.subTest(field=field, value=value):
+                    self.assertEqual(assess_risk(rows).telemetry_hours, 72)
+            for value in (low - 0.01, high + 0.01, None, float("nan"), float("inf")):
+                rows = window()
+                rows[0][field] = value
+                with self.subTest(field=field, value=value), self.assertRaisesRegex(ValueError, field):
+                    assess_risk(rows)
+            rows = window()
+            del rows[0][field]
+            with self.subTest(missing=field), self.assertRaisesRegex(ValueError, field):
+                assess_risk(rows)
