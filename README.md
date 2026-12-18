@@ -56,6 +56,13 @@ If a request fails or Open-Meteo returns invalid data, the app shows a warning a
 the labeled simulation demo. It uses the entire synthetic window and keeps the fallback
 visible for that request until you retry with **Load** or change the weather inputs.
 
+Transient network and HTTP errors can be retried up to twice (three attempts total).
+The default delays are one and two seconds. If the provider supplies a valid
+`Retry-After` delay or HTTP date, the app waits at least that long, up to a
+10-second delay per retry. A longer requested wait ends the current request with a
+warning instead of contacting the provider too early. Invalid headers fall back to
+the default delays. No network request is made by the retry regression tests.
+
 Source: [Open-Meteo Historical Weather API](https://open-meteo.com/en/docs/historical-weather-api)
 and [Open-Meteo Weather Forecast API](https://open-meteo.com/en/docs). Open-Meteo's
 regional model output is **not an on-farm sensor measurement**. The future option
