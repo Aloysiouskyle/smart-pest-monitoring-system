@@ -5,9 +5,11 @@ They are not readings from a sensor installed in a farmer's maize field.
 """
 
 import json
+import math
 import time
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
 from http.client import HTTPException
 from typing import Callable
 from urllib.error import HTTPError
@@ -26,6 +28,7 @@ HOURS = 72
 WEATHER_UNITS = {"temperature_2m": "°C", "relative_humidity_2m": "%", "rain": "mm"}
 HISTORICAL_SOIL = "soil_moisture_0_to_7cm"
 FORECAST_SOIL = "soil_moisture_0_to_1cm"
+MAX_RETRY_DELAY_SECONDS = 10  # Prototype UI wait budget for each retry.
 
 
 class WeatherDataError(ValueError):
@@ -117,14 +120,45 @@ def _measurement(value: object, name: str, low: float, high: float) -> float:
     return float(value)
 
 
+def _retry_after_seconds(value: str | None) -> int | None:
+    """Parse Retry-After seconds or an HTTP date; ignore malformed headers."""
+    if not isinstance(value, str) or not (value := value.strip()):
+        return None
+    if value.isascii() and value.isdecimal():
+        digits = value.lstrip("0") or "0"
+        # Avoid converting arbitrarily large integers from an external header.
+        if len(digits) > len(str(MAX_RETRY_DELAY_SECONDS)):
+            return MAX_RETRY_DELAY_SECONDS + 1
+        return int(digits)
+    try:
+        deadline = parsedate_to_datetime(value)
+        if deadline.tzinfo is None:
+            deadline = deadline.replace(tzinfo=timezone.utc)
+        return max(0, math.ceil((deadline - datetime.now(timezone.utc)).total_seconds()))
+    except (ValueError, TypeError, OverflowError):
+        return None
+
+
 def _fetch_payload(url: str, opener: Callable) -> dict:
     for attempt in range(3):
+        delay = 2 ** attempt
         try:
             with opener(url, timeout=15) as response:
                 payload = json.load(response)
         except HTTPError as error:
             if error.code not in (408, 429, 500, 502, 503, 504) or attempt == 2:
                 raise WeatherDataError(f"Open-Meteo returned HTTP {error.code}.") from error
+            retry_after = _retry_after_seconds(
+                error.headers.get("Retry-After") if error.headers is not None else None
+            )
+            if retry_after is not None:
+                if retry_after > MAX_RETRY_DELAY_SECONDS:
+                    # Do not retry earlier than the server requested just to fit the UI budget.
+                    raise WeatherDataError(
+                        f"Open-Meteo returned HTTP {error.code} and requested a longer retry delay. "
+                        "Please try loading weather again later."
+                    ) from error
+                delay = max(delay, retry_after)
         except (OSError, HTTPException) as error:
             if attempt == 2:
                 raise WeatherDataError("Could not reach or read Open-Meteo.") from error
@@ -134,7 +168,7 @@ def _fetch_payload(url: str, opener: Callable) -> dict:
             if not isinstance(payload, dict) or payload.get("error"):
                 raise WeatherDataError("Open-Meteo did not return weather data.")
             return payload
-        time.sleep(2 ** attempt)
+        time.sleep(delay)
 
 
 def _parse_records(

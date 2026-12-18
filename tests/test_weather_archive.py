@@ -4,6 +4,8 @@ import json
 import unittest
 from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
+from email.message import Message
+from email.utils import format_datetime
 from http.client import IncompleteRead
 from io import BytesIO
 from urllib.error import HTTPError, URLError
@@ -268,4 +270,79 @@ class WeatherRetryTests(unittest.TestCase):
         with patch("weather_archive.time.sleep") as sleep:
             self.assertEqual(_fetch_payload("https://api.open-meteo.com", request), {"ok": True})
             request.assert_called_once_with("https://api.open-meteo.com", timeout=15)
+            sleep.assert_not_called()
+
+
+class RetryAfterTests(unittest.TestCase):
+    url = "https://api.open-meteo.com"
+    now = datetime(2026, 12, 18, 12, tzinfo=timezone.utc)
+
+    def http_error(self, value, code=429):
+        headers = Message()
+        if value is not None:
+            headers["Retry-After"] = value
+        return HTTPError(self.url, code, "Temporary failure", headers, None)
+
+    def test_numeric_retry_after_on_transient_responses(self):
+        for code in (429, 503):
+            for value, delay in (("5", 5), ("10", 10), (" 0004 ", 4), ("0", 1)):
+                with self.subTest(code=code, value=value), patch("weather_archive.time.sleep") as sleep:
+                    request = Mock(side_effect=[self.http_error(value, code), BytesIO(b'{}')])
+                    self.assertEqual(_fetch_payload(self.url, request), {})
+                    self.assertEqual(request.call_args_list, [call(self.url, timeout=15)] * 2)
+                    sleep.assert_called_once_with(delay)
+
+    def test_http_date_is_respected(self):
+        for seconds, expected in ((7, 7), (0, 1), (-10, 1)):
+            value = format_datetime(self.now + timedelta(seconds=seconds), usegmt=True)
+            with self.subTest(seconds=seconds), patch("weather_archive.time.sleep") as sleep, \
+                    patch("weather_archive.datetime", wraps=datetime) as clock:
+                clock.now.return_value = self.now
+                request = Mock(side_effect=[self.http_error(value), BytesIO(b'{}')])
+                self.assertEqual(_fetch_payload(self.url, request), {})
+                sleep.assert_called_once_with(expected)
+
+    def test_fractional_time_until_http_date_rounds_up(self):
+        value = format_datetime(self.now + timedelta(seconds=5), usegmt=True)
+        with patch("weather_archive.time.sleep") as sleep, \
+                patch("weather_archive.datetime", wraps=datetime) as clock:
+            clock.now.return_value = self.now + timedelta(microseconds=1)
+            request = Mock(side_effect=[self.http_error(value), BytesIO(b'{}')])
+            self.assertEqual(_fetch_payload(self.url, request), {})
+            sleep.assert_called_once_with(5)
+
+    def test_invalid_headers_keep_default_backoff(self):
+        for value in (None, "", "bad header", "-1", "1.5", "NaN", "１２"):
+            with self.subTest(value=value), patch("weather_archive.time.sleep") as sleep:
+                request = Mock(side_effect=[self.http_error(value), self.http_error(value), BytesIO(b'{}')])
+                self.assertEqual(_fetch_payload(self.url, request), {})
+                self.assertEqual(request.call_count, 3)
+                self.assertEqual(sleep.call_args_list, [call(1), call(2)])
+
+    def test_long_delay_stops_without_early_retry(self):
+        future = format_datetime(self.now + timedelta(seconds=11), usegmt=True)
+        for value in ("11", "3600", "9" * 5000, future):
+            with self.subTest(value=value[:40]), patch("weather_archive.time.sleep") as sleep, \
+                    patch("weather_archive.datetime", wraps=datetime) as clock:
+                clock.now.return_value = self.now
+                request = Mock(side_effect=self.http_error(value))
+                with self.assertRaisesRegex(WeatherDataError, "HTTP 429.*longer retry delay"):
+                    _fetch_payload(self.url, request)
+                request.assert_called_once_with(self.url, timeout=15)
+                sleep.assert_not_called()
+
+    def test_last_attempt_still_fails_without_extra_sleep(self):
+        request = Mock(side_effect=[self.http_error("5"), self.http_error("6"), self.http_error("7")])
+        with patch("weather_archive.time.sleep") as sleep:
+            with self.assertRaisesRegex(WeatherDataError, "HTTP 429"):
+                _fetch_payload(self.url, request)
+            self.assertEqual(request.call_count, 3)
+            self.assertEqual(sleep.call_args_list, [call(5), call(6)])
+
+    def test_header_cannot_make_permanent_error_retryable(self):
+        request = Mock(side_effect=self.http_error("5", 400))
+        with patch("weather_archive.time.sleep") as sleep:
+            with self.assertRaisesRegex(WeatherDataError, "HTTP 400"):
+                _fetch_payload(self.url, request)
+            request.assert_called_once_with(self.url, timeout=15)
             sleep.assert_not_called()
