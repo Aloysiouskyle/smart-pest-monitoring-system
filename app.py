@@ -21,6 +21,7 @@ from scouting_log import (
     CODE_LENGTH, EAT, RECENT_LIMIT, export_observations, recent_observations, save_observation,
 )
 from sensor_csv import SENSOR_COLUMNS, load_sensor_csv
+from telemetry_quality import classify_telemetry_freshness
 from weather_archive import (
     HOURS, WeatherDataError, load_historical_window, load_weather_outlook, remaining_forecast_records,
 )
@@ -434,6 +435,7 @@ else:
     language = st.selectbox("Advisory language", ("English", "Draft Luganda"), key="language")
 
 rows = None
+sensor_freshness = None
 source_label = ""
 active_source = climate_source
 weather_error = None
@@ -447,13 +449,26 @@ if climate_source == SENSOR_SOURCE:
     else:
         try:
             rows = load_sensor_csv(sensor_file.getvalue())
+            sensor_freshness = classify_telemetry_freshness(
+                rows, now=datetime.now(ZoneInfo("Africa/Kampala")),
+            )
         except ValueError as error:
+            rows = None
+            sensor_freshness = None
             st.error(f"Cannot use this sensor CSV. {error}.")
         else:
             first = datetime.fromisoformat(rows[0]["timestamp"])
             last = datetime.fromisoformat(rows[-1]["timestamp"])
             source_label = "Uploaded sensor CSV (source reported by the uploader)"
             st.caption(f"{source_label} · {first:%Y-%m-%d %H:%M} to {last:%Y-%m-%d %H:%M} EAT.")
+            if sensor_freshness == "fresh":
+                st.success("Sensor telemetry is fresh (latest reading within 6 hours).")
+            else:
+                st.warning(
+                    f"Sensor telemetry is {sensor_freshness}. Current scouting priority "
+                    "and farmer advisory are withheld; the uploaded readings remain available "
+                    "for historical review. Upload a fresh 72-hour window to restore them."
+                )
 elif climate_source in (HISTORICAL_SOURCE, OUTLOOK_SOURCE):
     wants_outlook = climate_source == OUTLOOK_SOURCE
     with st.expander("Regional weather location and dates", expanded=True):
@@ -536,7 +551,12 @@ if upload is not None:
                 photo_error = f"Photo processing failed: {error}"
 
 with risk_panel:
-    if rows is not None and (active_source != OUTLOOK_SOURCE or len(rows) == HOURS):
+    if rows is not None and active_source == SENSOR_SOURCE and sensor_freshness != "fresh":
+        st.info(
+            "Current scouting priority is unavailable because the uploaded sensor "
+            "telemetry is not fresh. Historical readings remain available below."
+        )
+    elif rows is not None and (active_source != OUTLOOK_SOURCE or len(rows) == HOURS):
         render_risk(rows, photo, upload is not None and photo is None, research, language, active_source)
     elif rows is None and climate_source != SENSOR_SOURCE:
         st.info("No climate window loaded. Select a location and load regional weather.")
