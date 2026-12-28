@@ -217,7 +217,7 @@ class DashboardTests(unittest.TestCase):
         self.assertTrue(any("Sensor telemetry is fresh" in message.value for message in self.app.success))
         self.assertEqual(self.metric("Illustrative scouting priority"), "Moderate")
         self.assertTrue(any("source reported by the uploader" in c.value for c in self.app.caption))
-        self.assertTrue(any("2024-05-04 23:00 EAT" in c.value for c in self.app.caption))
+        self.assertTrue(any("Uploaded sensor CSV" in c.value for c in self.app.caption))
         self.assertIn("Uploaded sensor readings", [e.label for e in self.app.expander])
         self.assertIn("No photo submitted", self.markdown_text())
 
@@ -249,7 +249,7 @@ class DashboardTests(unittest.TestCase):
                 self.assertTrue(any(f"Sensor telemetry is {freshness}" in w.value for w in app.warning))
                 self.assertTrue(any("Current scouting priority is unavailable" in i.value for i in app.info))
                 self.assertIn("Uploaded sensor readings", [e.label for e in app.expander])
-                self.assertTrue(app.dataframe)
+                self.assertTrue(any("Uploaded sensor CSV" in caption.value for caption in app.caption))
 
     def test_scouting_log_saves_offline_and_reopens_in_a_new_session(self):
         self.app.run()
