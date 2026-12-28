@@ -96,11 +96,15 @@ timestamp,temperature_c,relative_humidity_pct,rainfall_mm_per_hour,soil_moisture
 ```
 
 The dashboard shows the covered hours in East Africa Time and identifies the CSV as
-user-supplied. It rejects incomplete windows, future readings, and invalid values. If a
-file is rejected, upload a corrected CSV or select another climate source. The sensor
-path can run offline when Streamlit runs locally. The app checks the file structure and
-values. Field location, sensor calibration, and pest forecasting accuracy require
-separate evidence.
+user-supplied. It rejects incomplete windows, future readings, and invalid values. It
+also classifies the newest reading as fresh (up to 6 hours), delayed (over 6 and up to
+24 hours), or stale (over 24 hours). Only fresh sensor telemetry can produce the
+current demonstration scouting priority and farmer advisory; delayed or stale readings
+remain visible for historical review but do not produce a current recommendation.
+These are provisional operational thresholds, not scientifically validated agronomic
+limits. If a file is rejected, upload a corrected CSV or select another climate source.
+The sensor path can run offline when Streamlit runs locally. Field location, sensor
+calibration, and pest forecasting accuracy require separate evidence.
 
 ## Offline field scouting log
 
