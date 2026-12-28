@@ -240,7 +240,7 @@ class DashboardTests(unittest.TestCase):
                 writer.writeheader()
                 start = datetime(2024, 5, 2, tzinfo=ZoneInfo("Africa/Kampala"))
                 writer.writerows(generate_telemetry("higher_risk", start=start))
-                with patch("app.classify_telemetry_freshness", return_value=freshness):
+                with patch("telemetry_quality.classify_telemetry_freshness", return_value=freshness):
                     app.file_uploader(key="sensor_csv").upload(
                         "field.csv", csv_text.getvalue().encode()
                     ).run()
