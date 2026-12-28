@@ -21,7 +21,7 @@ from scouting_log import (
     CODE_LENGTH, EAT, RECENT_LIMIT, export_observations, recent_observations, save_observation,
 )
 from sensor_csv import SENSOR_COLUMNS, load_sensor_csv
-from telemetry_quality import classify_telemetry_freshness
+import telemetry_quality
 from weather_archive import (
     HOURS, WeatherDataError, load_historical_window, load_weather_outlook, remaining_forecast_records,
 )
@@ -449,7 +449,7 @@ if climate_source == SENSOR_SOURCE:
     else:
         try:
             rows = load_sensor_csv(sensor_file.getvalue())
-            sensor_freshness = classify_telemetry_freshness(
+            sensor_freshness = telemetry_quality.classify_telemetry_freshness(
                 rows, now=datetime.now(ZoneInfo("Africa/Kampala")),
             )
         except ValueError as error:
