@@ -209,11 +209,12 @@ class DashboardTests(unittest.TestCase):
         csv_text = StringIO(newline="")
         writer = DictWriter(csv_text, fieldnames=SENSOR_COLUMNS)
         writer.writeheader()
-        start = datetime(2024, 5, 2, tzinfo=ZoneInfo("Africa/Kampala"))
+        start = datetime.now(ZoneInfo("Africa/Kampala")).replace(minute=0, second=0, microsecond=0) - timedelta(hours=71)
         writer.writerows(generate_telemetry("higher_risk", start=start))
         self.app.file_uploader(key="sensor_csv").upload("field.csv", csv_text.getvalue().encode()).run()
 
         self.assertFalse(self.app.exception)
+        self.assertTrue(any("Sensor telemetry is fresh" in message.value for message in self.app.success))
         self.assertEqual(self.metric("Illustrative scouting priority"), "Moderate")
         self.assertTrue(any("source reported by the uploader" in c.value for c in self.app.caption))
         self.assertTrue(any("2024-05-04 23:00 EAT" in c.value for c in self.app.caption))
@@ -228,6 +229,27 @@ class DashboardTests(unittest.TestCase):
         self.app.selectbox(key="climate_source").select("Simulated demo").run()
         self.assertFalse(self.app.error)
         self.assertEqual(self.metric("Simulated Fall Armyworm risk"), "Low")
+
+    def test_delayed_and_stale_sensor_telemetry_withhold_current_advisory(self):
+        for freshness in ("delayed", "stale"):
+            with self.subTest(freshness=freshness):
+                app = AppTest.from_file(str(self.script), default_timeout=60).run()
+                app.selectbox(key="climate_source").select("On-farm sensor CSV").run()
+                csv_text = StringIO(newline="")
+                writer = DictWriter(csv_text, fieldnames=SENSOR_COLUMNS)
+                writer.writeheader()
+                start = datetime(2024, 5, 2, tzinfo=ZoneInfo("Africa/Kampala"))
+                writer.writerows(generate_telemetry("higher_risk", start=start))
+                with patch("app.classify_telemetry_freshness", return_value=freshness):
+                    app.file_uploader(key="sensor_csv").upload(
+                        "field.csv", csv_text.getvalue().encode()
+                    ).run()
+                self.assertFalse(app.exception)
+                self.assertFalse(any(m.label == "Illustrative scouting priority" for m in app.metric))
+                self.assertTrue(any(f"Sensor telemetry is {freshness}" in w.value for w in app.warning))
+                self.assertTrue(any("Current scouting priority is unavailable" in i.value for i in app.info))
+                self.assertIn("Uploaded sensor readings", [e.label for e in app.expander])
+                self.assertTrue(app.dataframe)
 
     def test_scouting_log_saves_offline_and_reopens_in_a_new_session(self):
         self.app.run()
