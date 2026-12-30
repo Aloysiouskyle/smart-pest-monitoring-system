@@ -372,6 +372,10 @@ class DashboardTests(unittest.TestCase):
             self.app.run()
             self.upload_photo()
             self.assert_assessment("Moderate", "Possible Fall Armyworm leaf damage")
+            self.assertIn("highest model score: 80%", self.markdown_text())
+            self.assertTrue(any(
+                "not calibrated probabilities" in caption.value for caption in self.app.caption
+            ))
             self.assertNotIn("Message for the farmer", self.markdown_text())
             cam.assert_not_called()
             self.app.selectbox(key="language").select("Draft Luganda").run()
