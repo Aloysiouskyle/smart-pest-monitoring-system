@@ -238,10 +238,14 @@ def render_farmer_photo(photo, photo_error):
         st.info("The photo check found no signs it recognises in this image.")
     else:
         st.markdown("\n".join(
-            f"- {FARMER_LABELS.get(label, 'Possible sign on maize')}"
+            f"- {FARMER_LABELS.get(label, 'Possible sign on maize')} · highest model score: "
+            f"{max(photo.detections[label]):.0%}"
             for label in sorted(photo.detections)
         ))
-        st.caption("These are possible signs from one photo.")
+        st.caption(
+            "Model scores are not calibrated probabilities or estimates of field prevalence. "
+            "These are possible signs from one photo; check other plants in the field."
+        )
 
     if photo is not None:
         with st.expander("Marked photo and explanation heatmap"):
