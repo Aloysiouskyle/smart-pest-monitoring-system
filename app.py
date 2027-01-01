@@ -236,6 +236,9 @@ def render_farmer_photo(photo, photo_error):
         st.caption("No photo submitted. You can still see the demonstration.")
     elif not photo.detections:
         st.info("The photo check found no signs it recognises in this image.")
+        st.caption(
+            "This result does not rule out pests elsewhere in the field. Inspect several plants."
+        )
     else:
         st.markdown("\n".join(
             f"- {FARMER_LABELS.get(label, 'Possible sign on maize')} · highest model score: "
@@ -265,6 +268,10 @@ def render_research_photo(photo, photo_error, explain):
     render_annotated_photo(photo)
     if not photo.detections:
         st.info("No boxes at this confidence setting. Try a lower threshold or a clearer photo.")
+        st.caption(
+            "No detections in one photo do not establish that the field is pest-free. "
+            "Inspect several plants and sections."
+        )
     elif photo.result.boxes is not None:
         boxes = photo.result.boxes
         st.dataframe([
