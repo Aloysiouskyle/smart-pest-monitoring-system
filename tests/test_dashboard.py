@@ -329,11 +329,32 @@ class DashboardTests(unittest.TestCase):
             self.upload_photo()
             self.assert_assessment("Low", "Photo check flagged nothing")
             self.assertEqual(self.metric("Detections"), "0")
+            self.assertTrue(any(
+                "do not establish that the field is pest-free" in caption.value
+                for caption in self.app.caption
+            ))
             predict.side_effect = RuntimeError("test prediction failure")
             self.app.slider(key="confidence").set_value(0.2).run()
             self.assert_assessment("Low", "Photo check unavailable")
             self.assertTrue(any("test prediction failure" in e.value for e in self.app.error))
             self.assertFalse(any(m.label == "Detections" for m in self.app.metric))
+
+    def test_farmer_zero_detections_does_not_claim_field_is_pest_free(self):
+        self.weights.touch()
+        result = Mock(boxes=None, speed={})
+        result.plot.return_value = np.zeros((32, 32, 3), dtype=np.uint8)
+        with patch("ultralytics.YOLO"), patch("inference.predict_image", return_value=result):
+            self.app.run()
+            self.upload_photo()
+        self.assertFalse(self.app.exception)
+        self.assertTrue(any(
+            "found no signs it recognises" in message.value for message in self.app.info
+        ))
+        self.assertTrue(any(
+            "does not rule out pests elsewhere in the field" in caption.value
+            for caption in self.app.caption
+        ))
+        self.assertIn("Keep checking under maize leaves", self.markdown_text())
 
     def test_field_install_keeps_monitoring_when_photo_packages_are_absent(self):
         self.weights.touch()
