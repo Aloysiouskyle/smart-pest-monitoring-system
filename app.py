@@ -4,7 +4,6 @@ from collections import defaultdict
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from importlib.util import find_spec
-from io import BytesIO
 from pathlib import Path
 from statistics import mean
 from typing import TYPE_CHECKING
