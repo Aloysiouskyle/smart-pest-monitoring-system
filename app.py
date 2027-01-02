@@ -21,6 +21,7 @@ from scouting_log import (
     CODE_LENGTH, EAT, RECENT_LIMIT, export_observations, recent_observations, save_observation,
 )
 from sensor_csv import SENSOR_COLUMNS, load_sensor_csv
+from image_validation import open_validated_photo
 import telemetry_quality
 from weather_archive import (
     HOURS, WeatherDataError, load_historical_window, load_weather_outlook, remaining_forecast_records,
@@ -200,7 +201,7 @@ def check_photo(photo, checkpoint, confidence) -> PhotoResult:
     import torch
     from inference import predict_image
 
-    image = Image.open(BytesIO(photo)).convert("RGB")
+    image = open_validated_photo(photo)
     onnx = checkpoint.suffix == ".onnx"
     device = "cpu" if onnx or not torch.cuda.is_available() else 0
     device_name = "CPU (ONNX Runtime)" if onnx else (
